@@ -1375,7 +1375,13 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         if (CameraLook.EyeOutsideDistance(Settings.GameSettings.Cvars.Float(Simulation.Settings.Cvars.CameraEyeForward), halfDepth) is { } distance)
         {
             var outside = center - basis.Z * distance;
-            if (!seat.Ship.IsSolid((Vector3I)outside.Floor())) eye = outside;
+            var outsideCell = (Vector3I)outside.Floor();
+            // Do not block on the camera object's own bounding-box cell when it has no solid grid block.
+            if (!seat.Ship.IsSolid(outsideCell) ||
+                (seat.Ship.Get(outsideCell) == BlockPalette.Air && seat.Ship.ObjectAt(outsideCell) == camObj))
+            {
+                eye = outside;
+            }
         }
         return (basis, eye, camInt3);
     }

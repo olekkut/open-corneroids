@@ -43,8 +43,7 @@ public partial class LoadingScreen : Control
 
         card.AddChild(new Control { CustomMinimumSize = new Vector2(0, 16) });
 
-        // Progress bar container
-        var barContainer = new PanelContainer();
+        // Progress bar
         _progressBar = new ProgressBar
         {
             CustomMinimumSize = new Vector2(560, 26),

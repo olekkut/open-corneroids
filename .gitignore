@@ -36,3 +36,4 @@ TestResults/
 # Per-agent isolated build output
 /.artifacts/
 /build/
+node_modules/

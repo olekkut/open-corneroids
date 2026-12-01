@@ -40,6 +40,9 @@ public sealed class GameArgs
     /// <summary>Equip the first console's binding tool ("wide" frames the whole ship; "close" stands within 3 m of a thruster).</summary>
     public string? BindConsole { get; private set; }
 
+    /// <summary>Bind the first camera block on a ship (or the world) to that grid's first console.</summary>
+    public bool BindCamera { get; private set; }
+
     /// <summary>Show the F3 technical/debug readout at the top-left from startup.</summary>
     public bool DebugHud { get; private set; }
 
@@ -163,6 +166,7 @@ public sealed class GameArgs
                     if (bindMode is "wide" or "close") parsed.BindConsole = bindMode;
                     else Godot.GD.PushWarning($"--bind-console: '{value}' is not wide or close");
                     break;
+                case "--bind-camera": parsed.BindCamera = true; break;
                 case "--give": parsed.Give.AddRange(ParseGive(value)); break;
                 case "--drop": parsed.Drop.AddRange(ParseGive(value)); break;
                 case "--record": parsed.RecordDir = value; break;

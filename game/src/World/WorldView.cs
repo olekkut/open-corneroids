@@ -1537,28 +1537,23 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         return true;
     }
 
+    static (Vector3I Cell, ushort Block)? FindFirstBlock(BlockGrid grid, Func<ushort, bool> match)
+    {
+        foreach (var (cell, block) in grid.Blocks())
+            if (match(block)) return (cell, block);
+        foreach (var obj in grid.Objects)
+            if (match(obj.Block)) return (obj.Origin.ToGodot(), obj.Block);
+        return null;
+    }
+
     public bool BindFirstConsole(bool closeUp)
     {
         foreach (var grid in Grids.Ships.Cast<BlockGrid>().Append(Voxels))
         {
-            Vector3I? consoleCell = null;
-            ConsoleComponent? comp = null;
-            foreach (var (cell, block) in grid.Blocks())
-                if (grid.Palette.Item(block).Get<ConsoleComponent>() is { } c)
-                {
-                    (consoleCell, comp) = (cell, c);
-                    break;
-                }
-            if (consoleCell is null)
-            {
-                foreach (var obj in grid.Objects)
-                    if (grid.Palette.Item(obj.Block).Get<ConsoleComponent>() is { } c)
-                    {
-                        (consoleCell, comp) = (obj.Origin.ToGodot(), c);
-                        break;
-                    }
-            }
-            if (consoleCell is not { } foundCell || comp is null) continue;
+            if (FindFirstBlock(grid, b => grid.Palette.Item(b).Get<ConsoleComponent>() is not null) is not { } console)
+                continue;
+            var foundCell = console.Cell;
+            var comp = grid.Palette.Item(console.Block).Get<ConsoleComponent>()!;
 
             Player.EquipConsoleBindTool(grid, foundCell, comp);
             if (grid is ShipGrid ship)
@@ -1591,6 +1586,27 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         return false;
     }
 
+    public bool BindFirstCamera()
+    {
+        foreach (var grid in Grids.Ships.Cast<BlockGrid>().Append(Voxels))
+        {
+            if (FindFirstBlock(grid, b => grid.Palette.Item(b).Get<ConsoleComponent>() is not null) is not { } console)
+                continue;
+            if (FindFirstBlock(grid, b => grid.Palette.Item(b).Kind == "camera") is not { } camera)
+                continue;
+
+            var comp = grid.Palette.Item(console.Block).Get<ConsoleComponent>()!;
+            var consoleInt3 = console.Cell.ToInt3();
+            var camInt3 = camera.Cell.ToInt3();
+            if (grid.Consoles.TryGet(consoleInt3)?.Camera != camInt3)
+                grid.Consoles.ToggleCamera(consoleInt3, comp.Buttons, comp.GunsOnly, camInt3);
+            GD.Print($"--bind-camera: bound camera at {camera.Cell} to console at {console.Cell} on {grid.Name}");
+            return true;
+        }
+        GD.PushWarning("--bind-camera: no console and camera block on the same ship or world (try --demo-ship --launch --place-on-ship=53)");
+        return false;
+    }
+
     public bool AimAtShip(int itemId, bool place)
     {
         if (Grids.Ships.Count == 0)
@@ -1617,24 +1633,45 @@ public partial class WorldView : Node3D, IDebugConsoleHost
             ? Player.Mode.PlanObject(eye, aim) is { Placeable: true }
             : aim.Grid.ReservedProblem(aim.Before) is null && Grids.OverlapProblem(aim.Grid, [aim.Before]) is null &&
               !PlayerMotor.BodyOccupies(aim.Grid, eye, aim.Before);
-        for (int ring = 0; ring <= 16; ring++)
-        for (int step = 0; step < (ring == 0 ? 1 : 18); step++)
+        bool TouchesActivePower(Vector3I cell) => FaceSteps.Any(s =>
         {
-            float radius = Mathf.DegToRad(ring * 1.5f), angle = Mathf.DegToRad(step * 20f);
-            var direction = (toShip + side * Mathf.Tan(radius) * Mathf.Cos(angle) + up * Mathf.Tan(radius) * Mathf.Sin(angle)).Normalized();
-            if (!Grids.Raycast(eye, direction, 4 * VoxelWorld.Size, out var aim) || aim.Grid != ship || aim.Hit == aim.Before || !Fits(aim)) continue;
-            Player.PinnedAim = aim;
-            GD.Print($"aiming at {ship.Name} cell {aim.Hit} towards {aim.Before}");
-            if (!place) return true;
-            int before = ship.Revision;
-            Player.PlaceAtAim();
-            Player.PinnedAim = null;
-            GD.Print(ship.Revision != before ? $"--place-on-ship: placed {Voxels.Palette.Item(block).Name} on {ship.Name} at {aim.Before}"
-                : "--place-on-ship: nothing placed (see the HUD message)");
-            return ship.Revision != before;
+            var t = ship.TargetAt(cell + s);
+            return ship.Palette.IsPowered(ship.BlockOf(t)) && ship.Systems.IsBlockActive(t);
+        });
+        bool ClearCameraView(Vector3I cell) =>
+            Voxels.Palette.Item(block).Kind != "camera" || !ship.IsSolid(cell + Vector3I.Forward);
+        bool wantPower = place && ship.Palette.IsPowered(block);
+        Aim? FindAim()
+        {
+            Aim? poweredFallback = null;
+            Aim? fallback = null;
+            for (int ring = 0; ring <= 16; ring++)
+            for (int step = 0; step < (ring == 0 ? 1 : 18); step++)
+            {
+                float radius = Mathf.DegToRad(ring * 1.5f), angle = Mathf.DegToRad(step * 20f);
+                var direction = (toShip + side * Mathf.Tan(radius) * Mathf.Cos(angle) + up * Mathf.Tan(radius) * Mathf.Sin(angle)).Normalized();
+                if (!Grids.Raycast(eye, direction, 4 * VoxelWorld.Size, out var aim) || aim.Grid != ship || aim.Hit == aim.Before || !Fits(aim)) continue;
+                bool powered = !wantPower || TouchesActivePower(aim.Before);
+                if (powered && ClearCameraView(aim.Before)) return aim;
+                if (powered) poweredFallback ??= aim;
+                fallback ??= aim;
+            }
+            return poweredFallback ?? fallback;
         }
-        GD.PushWarning($"--preview-ship/--place-on-ship: no face of {ship.Name} in view where {Voxels.Palette.Item(block).Name} fits");
-        return false;
+        if (FindAim() is not { } targetAim)
+        {
+            GD.PushWarning($"--preview-ship/--place-on-ship: no face of {ship.Name} in view where {Voxels.Palette.Item(block).Name} fits");
+            return false;
+        }
+        Player.PinnedAim = targetAim;
+        GD.Print($"aiming at {ship.Name} cell {targetAim.Hit} towards {targetAim.Before}");
+        if (!place) return true;
+        int before = ship.Revision;
+        Player.PlaceAtAim();
+        Player.PinnedAim = null;
+        GD.Print(ship.Revision != before ? $"--place-on-ship: placed {Voxels.Palette.Item(block).Name} on {ship.Name} at {targetAim.Before}"
+            : "--place-on-ship: nothing placed (see the HUD message)");
+        return ship.Revision != before;
     }
 
     void AddEnvironment()

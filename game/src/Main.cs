@@ -21,6 +21,7 @@ public partial class Main : Node
     ContentLibrary _library = null!;
     IReadOnlyList<string> _roots = [];
     Node? _screen;
+    WorldView? _loadingWorld;
     int _worldFrames;
     /// <summary>Game time since the screen started, each frame counted up to <see cref="ShipPhysics.MaxFrame"/>.</summary>
     double _worldSeconds;
@@ -125,13 +126,24 @@ public partial class Main : Node
     /// <summary>Frame of a <c>--screenshot</c> when <c>--frames</c> does not say.</summary>
     const int DefaultScreenshotFrame = 240;
 
+    public override void _ExitTree()
+    {
+        if (_loadingWorld is { } pending && GodotObject.IsInstanceValid(pending))
+        {
+            if (pending.IsInsideTree()) pending.QueueFree();
+            else pending.Free();
+        }
+        _loadingWorld = null;
+        base._ExitTree();
+    }
+
     public override void _Process(double delta)
     {
         // --screenshot: let the screen (menu or world) render for a few seconds (--frames), save what's on screen, quit.
         // --quit-after-save with --frames: run the world that long, then save it and quit.
         bool timed = _args.Frames is not null || _args.Seconds is not null;
         bool deferredSave = _args.QuitAfterSave && timed;
-        if (_timedDone || _screen is null || (_args.ScreenshotPath is null && !deferredSave) || (_args.QuitAfterSave && !deferredSave)) return;
+        if (_timedDone || _screen is null or LoadingScreen || (_args.ScreenshotPath is null && !deferredSave) || (_args.QuitAfterSave && !deferredSave)) return;
         int target = _args.Frames ?? DefaultScreenshotFrame;
         // Skip the loading hitch: measure from frame 60, or from a quarter of the way for a short run.
         int measureFrom = _args.Seconds is null ? Math.Min(60, target / 4) : 60;
@@ -208,6 +220,7 @@ public partial class Main : Node
         await loading.SetStep("Initializing voxel world...", 0.35, completedNotice: "Itemset & textures loaded");
 
         var world = new WorldView { Mapping = _args.TextureMapping };
+        _loadingWorld = world;
         world.ExitRequested += () => LeaveWorld(world);
 
         bool ok = await world.SetupAsync(loaded, info, saved: null, async (step, frac, detail, completed) =>
@@ -215,15 +228,31 @@ public partial class Main : Node
             await loading.SetStep(step, frac, detail, completed);
         });
 
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        {
+            _loadingWorld = null;
+            if (GodotObject.IsInstanceValid(world)) world.Free();
+            return null;
+        }
+
         if (!ok)
         {
+            _loadingWorld = null;
+            world.QueueFree();
             ShowMenu($"{settings.Itemset.Header.Name} has no placeable single-cell blocks with textures.");
             return null;
         }
 
         await loading.SetStep("Finalizing world...", 0.98, completedNotice: "Asteroids generated");
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        {
+            _loadingWorld = null;
+            if (GodotObject.IsInstanceValid(world)) world.Free();
+            return null;
+        }
 
         // Into the scene first, as a loaded world is: the hooks move and turn the player, which needs the tree.
+        _loadingWorld = null;
         Swap(world);
         if (_args.Showcase) world.Showcase();
         if (_args.DemoShip) world.DemoShip();
@@ -265,6 +294,7 @@ public partial class Main : Node
         if (_args.TurnShip is { } degrees) world.TurnShips(degrees);
         if (_args.BindConsole is { } bindMode) world.BindFirstConsole(bindMode == "close");
         if (_args.PlaceOnShip is { } onShip) world.AimAtShip(onShip, place: true);
+        if (_args.BindCamera) world.BindFirstCamera();
         if (_args.OpenDoors) world.OpenDoors();
         if (_args.Preview is { } item && world.Preview(item) && _args.Place) world.PlacePreviewed();
         else if (_args.PreviewSpace is { } spaceItem && world.PreviewSpace(spaceItem))
@@ -541,6 +571,7 @@ public partial class Main : Node
         await loading.SetStep("Creating world...", 0.38, completedNotice: "Textures & materials loaded");
 
         var world = new WorldView { Mapping = _args.TextureMapping };
+        _loadingWorld = world;
         world.ExitRequested += () => LeaveWorld(world);
 
         bool ok = await world.SetupAsync(loaded, info, saved, async (step, frac, detail, completed) =>
@@ -548,14 +579,30 @@ public partial class Main : Node
             await loading.SetStep(step, frac, detail, completed);
         });
 
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        {
+            _loadingWorld = null;
+            if (GodotObject.IsInstanceValid(world)) world.Free();
+            return null;
+        }
+
         if (!ok)
         {
+            _loadingWorld = null;
+            world.QueueFree();
             ShowMenu($"{entry.Header.Name} has no placeable single-cell blocks with textures.");
             return null;
         }
 
         await loading.SetStep("Entering world...", 0.98, completedNotice: "World rebuilt");
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        {
+            _loadingWorld = null;
+            if (GodotObject.IsInstanceValid(world)) world.Free();
+            return null;
+        }
 
+        _loadingWorld = null;
         Swap(world);
         GD.Print($"Loaded world '{saved.Name}' from {path} ({check.Status}): {check.Message}");
 

@@ -71,6 +71,7 @@ Arguments after `--`:
 | `--menu=choose` / `=create` / `=options` / `=gameplay` / `=graphics` / `=controls` | With no world started: open that main-menu page at once, for screenshots |
 | `--console=<cmd>[;<cmd>...]` | Run one or more console commands after the first world is up (e.g. `--console="sv_ricochet 1;sv_cheats 1;speed 3;tp 64 80 100"`) |
 | `--bind-console` / `=wide` / `=close` | Equip the first console's binding tool and frame either the whole ship (`wide`, default) or a close deck view within 3 m of a thruster (`close`); for screenshots |
+| `--bind-camera` | Bind the first camera block on a ship (or the world) to its first console (after `--place-on-ship=53`, before `--pilot=seat`) |
 | `--debug-hud` | Show the `F3` top-left technical readout (FPS, coordinates, ship telemetry) from startup |
 | `--give=<itemId>:<count>[,<itemId>:<count>...]` | Add items to the survival inventory of the first *new* world, after the starting kit. Not applied to loaded worlds or to worlds picked later from the menu |
 | `--seed=<n>` | Generator seed for a world started from the command line (default 2012) |
