@@ -544,8 +544,8 @@ public class SpaceboxStructureBridgeStressTests
             "DEFAULT:AIR",           // maps to AirBlockId (-1)
             "DEFAULT:STEEL_HULL",    // maps to 11
             "Default:Cockpit",       // maps to 23
-            "dEfAuLt:ThRuStEr",      // maps to 28
-            "DEFAULT:LASER_CANNON",  // maps to 30
+            "dEfAuLt:ThRuStEr",      // maps to 22
+            "DEFAULT:LASER_CANNON",  // maps to 24
             "DeFaUlT:rEaCtOr",       // maps to 20
             "DEFAULT:BLOCK_777"      // maps to 777
         };
@@ -571,8 +571,8 @@ public class SpaceboxStructureBridgeStressTests
         Assert.Equal(0, ship.Cells[WorldSnapshot.CellIndex(ship.Size, 0, 0, 0)]); // Air index 0
         Assert.Equal(11, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 1, 0, 0)]]);
         Assert.Equal(23, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 2, 0, 0)]]);
-        Assert.Equal(28, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 3, 0, 0)]]);
-        Assert.Equal(30, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 4, 0, 0)]]);
+        Assert.Equal(22, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 3, 0, 0)]]);
+        Assert.Equal(24, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 4, 0, 0)]]);
         Assert.Equal(20, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 5, 0, 0)]]);
         Assert.Equal(777, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 6, 0, 0)]]);
     }
@@ -591,9 +591,9 @@ public class SpaceboxStructureBridgeStressTests
             "default:air",                         // index 0: air
             "default:steel_hull",                  // index 1: known -> 11
             "unknown_mod:alien_hull_v2",           // index 2: unknown fallback -> 11
-            "mod:hyper_cannon_ultra",              // index 3: keyword cannon -> 30
+            "mod:hyper_cannon_ultra",              // index 3: keyword cannon -> 24
             "custom_pack:cockpit_deluxe",          // index 4: keyword cockpit -> 23
-            "mod:quantum_engine_x",                // index 5: keyword engine -> 28
+            "mod:quantum_engine_x",                // index 5: keyword engine -> 22
             "mod:plasma_reactor_mk1",              // index 6: keyword reactor -> 20
             "deep_space:block_888"                 // index 7: explicit id -> 888
         };
@@ -618,9 +618,9 @@ public class SpaceboxStructureBridgeStressTests
         Assert.Equal(0, ship.Cells[WorldSnapshot.CellIndex(ship.Size, 0, 0, 0)]);
         Assert.Equal(11, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 1, 0, 0)]]);
         Assert.Equal(11, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 2, 0, 0)]]); // Fallback 11
-        Assert.Equal(30, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 3, 0, 0)]]); // Cannon heuristic 30
+        Assert.Equal(24, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 3, 0, 0)]]); // Cannon heuristic 24
         Assert.Equal(23, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 4, 0, 0)]]); // Cockpit heuristic 23
-        Assert.Equal(28, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 5, 0, 0)]]); // Engine heuristic 28
+        Assert.Equal(22, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 5, 0, 0)]]); // Engine heuristic 22
         Assert.Equal(20, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 6, 0, 0)]]); // Reactor heuristic 20
         Assert.Equal(888, ship.Palette[ship.Cells[WorldSnapshot.CellIndex(ship.Size, 7, 0, 0)]]); // Explicit ID 888
     }

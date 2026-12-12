@@ -485,11 +485,11 @@ public class Tier5_SbsAdversarialTests
 
         var ship = SpaceboxStructureBridge.Import(ms);
         Assert.NotNull(ship);
-        Assert.Contains(28, ship.Palette); // 28 is Thruster
+        Assert.Contains(22, ship.Palette); // 22 is Weak hydrogen thruster
         Assert.Equal(0, ship.Cells[WorldSnapshot.CellIndex(ship.Size, 0, 0, 0)]); // Air
         ushort c1 = ship.Cells[WorldSnapshot.CellIndex(ship.Size, 0, 0, 1)];
         Assert.True(c1 > 0);
-        Assert.Equal(28, ship.Palette[c1]);
+        Assert.Equal(22, ship.Palette[c1]);
     }
 
     [Fact]
@@ -627,11 +627,11 @@ public class Tier5_SbsAdversarialTests
         int[] expectedIds =
         [
             0,   // stone
-            28,  // engine -> thruster
-            30,  // cannon -> weapon
+            22,  // engine -> thruster
+            24,  // cannon -> weapon
             23,  // cockpit
-            15,  // glass
-            16,  // lamp -> light
+            47,  // glass -> window
+            25,  // lamp -> point light
             20,  // reactor
             555, // block_555
             WorldSnapshot.AirBlockId, // air
@@ -723,10 +723,8 @@ public class Tier5_SbsAdversarialTests
     [Fact]
     public void Adversarial_ExposesBug_DoorAndCargoHeuristics_MissingFromCategoryMatching()
     {
-        // Bug 2: SpaceboxStructureBridge has dictionary entries for "door" (25) and "cargo"/"container" (26),
-        // but its heuristic category matching in ResolveBlockNameToId omits "door", "cargo", and "container".
-        // Consequently, namespaced/descriptive door and cargo blocks (e.g. "mod:heavy_door", "freighter:cargo_bay")
-        // fail to resolve to 25 and 26, falling back to 11 (steel hull).
+        // Verify namespaced/descriptive door and cargo blocks resolve to valid vanilla IDs
+        // (28 = Iron blast door, 46 = Container block) instead of falling back to hull.
         string[] doorAndCargoBlocks =
         [
             "mod:heavy_door",
@@ -734,7 +732,7 @@ public class Tier5_SbsAdversarialTests
             "station:storage_container"
         ];
 
-        int[] expectedIds = [25, 26, 26];
+        int[] expectedIds = [28, 46, 46];
 
         var root = new NbtCompound();
         root.SetInt("Version", 1);

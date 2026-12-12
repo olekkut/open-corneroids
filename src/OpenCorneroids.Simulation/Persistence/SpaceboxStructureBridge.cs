@@ -165,10 +165,10 @@ public static class SpaceboxStructureBridge
         { "default:weak_thruster", 22 },
         { "thruster_standard", 37 },
         { "default:thruster_standard", 37 },
-        { "thruster", 28 },
-        { "default:thruster", 28 },
-        { "engine", 28 },
-        { "default:engine", 28 },
+        { "thruster", 22 },
+        { "default:thruster", 22 },
+        { "engine", 22 },
+        { "default:engine", 22 },
         { "thruster_powerful", 38 },
         { "default:thruster_powerful", 38 },
         { "powerful_thruster", 38 },
@@ -209,12 +209,12 @@ public static class SpaceboxStructureBridge
         { "default:cannon_light_assault", 42 },
         { "light_assault_cannon", 42 },
         { "default:light_assault_cannon", 42 },
-        { "laser_cannon", 30 },
-        { "default:laser_cannon", 30 },
-        { "cannon", 30 },
-        { "default:cannon", 30 },
-        { "weapon", 30 },
-        { "default:weapon", 30 },
+        { "laser_cannon", 24 },
+        { "default:laser_cannon", 24 },
+        { "cannon", 24 },
+        { "default:cannon", 24 },
+        { "weapon", 24 },
+        { "default:weapon", 24 },
         { "cannon_anticorvette", 43 },
         { "default:cannon_anticorvette", 43 },
         { "anticorvette_cannon", 43 },
@@ -229,8 +229,8 @@ public static class SpaceboxStructureBridge
         { "default:heavy_assault_cannon", 45 },
 
         // Doors
-        { "door", 25 },
-        { "default:door", 25 },
+        { "door", 28 },
+        { "default:door", 28 },
         { "iron_door", 28 },
         { "default:iron_door", 28 },
         { "iron_blast_door", 28 },
@@ -245,8 +245,8 @@ public static class SpaceboxStructureBridge
         { "default:titanium_blast_door", 31 },
 
         // Windows & Glass
-        { "glass", 15 },
-        { "default:glass", 15 },
+        { "glass", 47 },
+        { "default:glass", 47 },
         { "window", 47 },
         { "default:window", 47 },
         { "reinforced_window", 47 },
@@ -259,10 +259,10 @@ public static class SpaceboxStructureBridge
         { "default:large_window", 48 },
 
         // Lights & Torches
-        { "light", 16 },
-        { "default:light", 16 },
-        { "lamp", 16 },
-        { "default:lamp", 16 },
+        { "light", 25 },
+        { "default:light", 25 },
+        { "lamp", 25 },
+        { "default:lamp", 25 },
         { "torch", 25 },
         { "default:torch", 25 },
         { "cobalt_wall_torch", 25 },
@@ -1110,13 +1110,13 @@ public static class SpaceboxStructureBridge
             localName.Contains("_air_", StringComparison.OrdinalIgnoreCase))
             return WorldSnapshot.AirBlockId;
         if (localName.Contains("door", StringComparison.OrdinalIgnoreCase))
-            return 25;
+            return 28;
         if (localName.Contains("cargo", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("crate", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("container", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("storage", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("safe", StringComparison.OrdinalIgnoreCase))
-            return 26;
+            return 46;
         if (localName.Contains("cockpit", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("console", StringComparison.OrdinalIgnoreCase))
             return 23;
@@ -1125,19 +1125,19 @@ public static class SpaceboxStructureBridge
             return 26;
         if (localName.Contains("thruster", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("engine", StringComparison.OrdinalIgnoreCase))
-            return 28;
+            return 22;
         if (localName.Contains("cannon", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("weapon", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("laser", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("gun", StringComparison.OrdinalIgnoreCase))
-            return 30;
+            return 24;
         if (localName.Contains("window", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("glass", StringComparison.OrdinalIgnoreCase))
-            return 15;
+            return 47;
         if (localName.Contains("light", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("lamp", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("torch", StringComparison.OrdinalIgnoreCase))
-            return 16;
+            return 25;
         if (localName.Contains("cable", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("wire", StringComparison.OrdinalIgnoreCase) ||
             localName.Contains("pipe", StringComparison.OrdinalIgnoreCase))
