@@ -73,6 +73,7 @@ public abstract partial class BlockGrid : Node3D
     BlockPalette _palette = null!;
     BlockTextures _textures = null!;
     TextureMapping _mapping;
+    ObjectPartCache _parts = new();
 
     /// <param name="size">Edge length in cells; a positive multiple of <see cref="ChunkSize"/>.</param>
     protected BlockGrid(int size)
@@ -130,13 +131,17 @@ public abstract partial class BlockGrid : Node3D
     /// <summary>The refusal for a placement that leaves the grid, e.g. "No room: that would reach outside the world".</summary>
     protected abstract string OutsideMessage { get; }
 
-    public void Initialize(BlockPalette palette, BlockTextures textures, TextureMapping mapping)
+    public void Initialize(BlockPalette palette, BlockTextures textures, TextureMapping mapping, ObjectPartCache? parts = null)
     {
         _palette = palette;
         _textures = textures;
         _mapping = mapping;
+        _parts = parts ?? new ObjectPartCache();
         CellsReplaced();
     }
+
+    /// <summary>Session-scoped multi-block mesh part cache shared by every grid in the same world.</summary>
+    public ObjectPartCache Parts => _parts;
 
     /// <summary>The cells with their bookkeeping, for data a grid kind derives from them (a ship's collision points).</summary>
     protected VoxelCells CellStore => _voxels;
@@ -672,9 +677,6 @@ public abstract partial class BlockGrid : Node3D
     /// <summary>The <c>cl_batch_objects</c> setting.</summary>
     static bool BatchingWanted => Settings.GameSettings.Cvars.Bool(Simulation.Settings.Cvars.BatchObjects);
 
-    /// <summary>Each object model's arrays, built once per block, orientation and power state and shared by every grid.</summary>
-    static readonly ObjectPartCache Parts = new();
-
     /// <summary>Reused for every merged object mesh: opaque and see-through models go into separate surfaces.</summary>
     static readonly MeshBatch OpaqueBatch = new(), CutoutBatch = new();
 
@@ -748,7 +750,7 @@ public abstract partial class BlockGrid : Node3D
         if (_batched[slot] is { } objects)
             foreach (var obj in objects)
             {
-                var part = Parts.Get(_palette, _textures, _mapping, obj.Block, obj.Shape, obj.Orientation, obj.Active);
+                var part = _parts.Get(_palette, _textures, _mapping, obj.Block, obj.Shape, obj.Orientation, obj.Active);
                 (_palette.IsCutout(obj.Block) ? CutoutBatch : OpaqueBatch).Add(part, obj.Origin.ToVector3());
             }
         if (OpaqueBatch.IsEmpty && CutoutBatch.IsEmpty)
@@ -1122,9 +1124,17 @@ public abstract partial class BlockGrid : Node3D
     public override void _ExitTree()
     {
         int index = Live.IndexOf(this);
-        if (index < 0) return;
-        Live.RemoveAt(index);
-        LiveQueues.RemoveAt(index);
+        if (index >= 0)
+        {
+            Live.RemoveAt(index);
+            LiveQueues.RemoveAt(index);
+        }
+        if (Live.Count == 0)
+        {
+            _parts.Clear();
+            OpaqueBatch.Clear();
+            CutoutBatch.Clear();
+        }
     }
 
     /// <summary>The first grid processed in a frame flushes every grid; the others find nothing left to do.</summary>

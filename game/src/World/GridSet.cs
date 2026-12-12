@@ -59,7 +59,7 @@ public sealed partial class GridSet
     public ShipGrid AddShip(int size = ShipLaunch.ShipGridSize)
     {
         var ship = new ShipGrid(size) { Name = $"Ship_{_nextShip++}", AutoCloseDoors = World.AutoCloseDoors };
-        ship.Initialize(World.Palette, World.Textures, World.Mapping);
+        ship.Initialize(World.Palette, World.Textures, World.Mapping, World.Parts);
         _shipParent.AddChild(ship);
         _ships.Add(ship);
         return ship;
@@ -69,7 +69,7 @@ public sealed partial class GridSet
     public ShipGrid AddAsteroid(int size = ShipLaunch.ShipGridSize)
     {
         var ship = new ShipGrid(size) { Name = "Asteroid", IsAsteroid = true, AutoCloseDoors = false };
-        ship.Initialize(World.Palette, World.Textures, World.Mapping);
+        ship.Initialize(World.Palette, World.Textures, World.Mapping, World.Parts);
         _shipParent.AddChild(ship);
         _ships.Add(ship);
         return ship;

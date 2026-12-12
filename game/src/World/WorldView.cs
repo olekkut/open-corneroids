@@ -319,6 +319,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     {
         // The store outlives this world; leaving the handler would keep the whole view alive.
         Cvars.Changed -= OnSettingChanged;
+        Voxels?.Parts.Clear();
     }
 
     /// <summary>
