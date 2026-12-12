@@ -185,6 +185,42 @@ public class XnbTests
         Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(boneWrap)));
     }
 
+    [Fact]
+    public void XnbFile_Malformed7BitEncodedInt_ThrowsInvalidDataException()
+    {
+        static byte[] WrapUncompressedXnb(byte[] content)
+        {
+            var file = new byte[10 + content.Length];
+            "XNBw"u8.CopyTo(file);
+            file[4] = 4;
+            file[5] = 0;
+            BitConverter.GetBytes(file.Length).CopyTo(file, 6);
+            content.CopyTo(file, 10);
+            return file;
+        }
+
+        // 1. Malformed 7-bit-encoded readerCount in XnbFile.Read
+        Assert.Throws<InvalidDataException>(() => XnbFile.Read(WrapUncompressedXnb([0x80, 0x80, 0x80, 0x80, 0x80])));
+
+        // 2. Truncated XNB header (EndOfStreamException -> InvalidDataException in XnbFile.Read)
+        Assert.Throws<InvalidDataException>(() => XnbFile.Read(WrapUncompressedXnb([])));
+
+        // 3. Valid header followed by malformed 7-bit primary reader index (PrimaryReader, XnbModel.Read, XnbTexture.Read)
+        using var body = new MemoryStream();
+        using (var w = new BinaryWriter(body, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write7BitEncodedInt(1);
+            w.Write("Microsoft.Xna.Framework.Content.ModelReader");
+            w.Write(0);
+            w.Write7BitEncodedInt(0); // shared resources
+            w.Write([0x80, 0x80, 0x80, 0x80, 0x80]); // malformed primary reader index
+        }
+        var xnb = XnbFile.Read(WrapUncompressedXnb(body.ToArray()));
+        Assert.Throws<InvalidDataException>(() => _ = xnb.PrimaryReader);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(xnb));
+        Assert.Throws<InvalidDataException>(() => XnbTexture.Read(xnb));
+    }
+
     static byte[] BuildModelXnb(
         int boneCount = 1,
         uint firstBoneParentRef = 0,

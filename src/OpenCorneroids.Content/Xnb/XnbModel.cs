@@ -67,7 +67,19 @@ public sealed class XnbModel
     public static XnbModel Read(XnbFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        var r = file.OpenPrimary();
+        try
+        {
+            using var r = file.OpenPrimary();
+            return ReadBody(r, file);
+        }
+        catch (FormatException e)
+        {
+            throw new InvalidDataException("XNB model contains a malformed 7-bit integer.", e);
+        }
+    }
+
+    static XnbModel ReadBody(BinaryReader r, XnbFile file)
+    {
         if (r.Read7BitEncodedInt() is var index && (index == 0 || file.ShortName(index) != "ModelReader"))
             throw new InvalidDataException("XNB file does not hold a model.");
 
