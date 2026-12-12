@@ -91,6 +91,9 @@ public sealed partial class GridSet
     /// </summary>
     public event Action<Vector3, IReadOnlyList<ItemStack>>? ContentsSpilled;
 
+    /// <summary>Ours: raised right after a block or multi-cell object is broken on any grid (for multiplayer sync).</summary>
+    public event Action<BlockTarget>? BlockBroken;
+
     /// <summary>
     /// Breaks a target in whichever grid it is; a ship left with no blocks at all goes away. A chest's contents come out
     /// first (<see cref="ContentsSpilled"/>).
@@ -100,6 +103,7 @@ public sealed partial class GridSet
         var contents = target.Grid.Containers.Remove(target.Object?.Origin ?? target.Cell.ToInt3());
         var centre = CentreOf(target);
         target.Grid.Break(target);
+        BlockBroken?.Invoke(target);
         SoundSystem.Current?.PlayWorld(SoundCue.BlockBreak, centre);
         if (contents.Count > 0) ContentsSpilled?.Invoke(centre, contents);
         if (target.Grid is ShipGrid ship && ship.IsEmpty) RemoveShip(ship);

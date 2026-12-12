@@ -77,6 +77,9 @@ public abstract class PlayMode
     /// <summary>Gives the player a velocity change (a weapon's recoil); set by the camera.</summary>
     public Action<Vector3>? Push { get; set; }
 
+    /// <summary>Ours: raised after the local player places a single-cell or multi-cell block on a grid (for multiplayer sync).</summary>
+    public event Action<BlockGrid, Vector3I, ushort, Orientation>? BlockPlaced;
+
     /// <summary>The item to draw in the player's hand, or null; survival shows the selected tool or weapon.</summary>
     public virtual ItemDef? HeldItem => null;
 
@@ -231,7 +234,11 @@ public abstract class PlayMode
             bool placed = plan.Shape is null
                 ? CanPlaceAt(eye, grid, plan.LocalOrigin) && pay() && grid.Set(plan.LocalOrigin, block, plan.Orientation)
                 : pay() && grid.AddObject(block, plan.LocalOrigin.ToInt3(), plan.Orientation) is not null;
-            if (placed) SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, plan.WorldCenter);
+            if (placed)
+            {
+                SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, plan.WorldCenter);
+                BlockPlaced?.Invoke(grid, plan.LocalOrigin, block, plan.Orientation);
+            }
             return placed;
         }
         var (ship, createProblem) = Grids.CreateFloatingShip(block, plan.WorldCenter, plan.Orientation, pay);
@@ -281,6 +288,7 @@ public abstract class PlayMode
             if (CanPlaceAt(eye, aim.Grid, aim.Before) && pay() && aim.Grid.Set(aim.Before, block, Orientation))
             {
                 SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, aim.Grid.ToGlobal((Vector3)aim.Before + new Vector3(0.5f, 0.5f, 0.5f)));
+                BlockPlaced?.Invoke(aim.Grid, aim.Before, block, Orientation);
                 return true;
             }
             return false;
@@ -295,6 +303,7 @@ public abstract class PlayMode
         if (pay() && plan.Grid.AddObject(plan.Block, plan.Origin, plan.Orientation) is { } added)
         {
             SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, plan.Grid.ToGlobal(added.ModelBox.GetCenter()));
+            BlockPlaced?.Invoke(plan.Grid, plan.Origin.ToGodot(), plan.Block, plan.Orientation);
             return true;
         }
         return false;

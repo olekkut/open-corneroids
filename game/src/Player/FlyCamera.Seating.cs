@@ -44,6 +44,9 @@ public partial class FlyCamera
     /// <summary>The ship being piloted, or null when standing.</summary>
     public ShipGrid? PilotShip => TryGetLiveSeat(out var seat) ? seat.Ship : null;
 
+    /// <summary>Ours: raised when the local player sits at or stands up from a ship console (for multiplayer seat sync).</summary>
+    public event Action<BlockGrid, Int3, bool>? ConsoleSeatChanged;
+
     /// <summary>How the camera follows the ship while piloting. <see cref="PilotView.Fixed"/> (a screenshot hook) leaves
     /// it where it was when the pilot sat down.</summary>
     public PilotView View { get; set; } = PilotView.Seat;
@@ -145,6 +148,7 @@ public partial class FlyCamera
         _bob.ResetOnExternalTransform();
         FollowShip();
         _hud.SetPiloting(true, ship.LinearVelocity, ConeBasis, FlightAssist && !seat.Component.GunsOnly, Dampeners);
+        ConsoleSeatChanged?.Invoke(ship, seat.Cell.ToInt3(), true);
         return true;
     }
 
@@ -194,6 +198,7 @@ public partial class FlyCamera
         var (eye, _) = StandingSpot();
         var look = _seatLookBehindCamera ?? GlobalBasis;
         ApplySeatExit(SeatExitTransition.StandUp(CurrentSeatSession()), shipToBoard: seat.Ship);
+        ConsoleSeatChanged?.Invoke(seat.Ship, seat.Cell.ToInt3(), false);
         GlobalPosition = eye;
         // Facing the way the seat did, roll and all (unless FixedCamera levels to the ship's deck); from a camera block's
         // view, the seat's own look, which waited while the camera turned, as in the original.

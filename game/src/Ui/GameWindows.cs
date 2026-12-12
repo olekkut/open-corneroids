@@ -77,6 +77,9 @@ public partial class GameWindows : CanvasLayer
     /// <summary>Whether closing a window should recapture the mouse (false while menus, console, death, or locks are active).</summary>
     public Func<bool>? ShouldCaptureOnClose { get; set; }
 
+    /// <summary>Ours: raised when an open container window closes (for multiplayer unsubscribe sync).</summary>
+    public event Action? ContainerClosed;
+
     /// <summary>True while the overlaid <c>"Press any key"</c> prompt is waiting for a key for a colour group.</summary>
     public bool IsListeningForKey => IsOpen && _consolePanel.Visible && _waitingGroup >= 0;
 
@@ -326,12 +329,14 @@ public partial class GameWindows : CanvasLayer
         if (_crafting is not null) _crafting.Visible = false;
         if (_character is not null) _character.Visible = false;
         if (_inventory is not null) _inventory.Visible = false;
+        bool wasContainerOpen = _container is { Visible: true };
         if (_container is not null)
         {
             _container.Visible = false;
             _container.Detach();
         }
         _containerStillThere = null;
+        if (wasContainerOpen) ContainerClosed?.Invoke();
         _row.AddThemeConstantOverride("separation", WindowGap);
         _consolePanel.Visible = false;
         _powerPanel.Visible = false;

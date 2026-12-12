@@ -212,6 +212,28 @@ public partial class WorldView
     string IDebugConsoleHost.Stress(StressRequest request) =>
         new StressBuilder(Grids, Player, Creatures).Build(request);
 
+    string IDebugConsoleHost.Connect(string endpoint)
+    {
+        if (!NetEndpointParser.TryParse(endpoint, Cvars.Int(Simulation.Settings.Cvars.Port), out var host, out var port, out var error))
+            return error ?? "Invalid endpoint.";
+
+        ConnectRequested?.Invoke(host, port);
+        return $"Connecting to {NetEndpointParser.Format(host, port)}...";
+    }
+
+    string IDebugConsoleHost.Disconnect() =>
+        Network is { IsActive: true } mp
+            ? mp.Disconnect("Disconnected by console command")
+            : "Not connected to a multiplayer session.";
+
+    string? IDebugConsoleHost.NetworkStatus() => Network?.NetworkStatus();
+
+    string IDebugConsoleHost.Kick(string target, string? reason) =>
+        Network?.Kick(target, reason) ?? "Only the server host can kick players.";
+
+    string IDebugConsoleHost.Say(string message) =>
+        Network?.SendChat(message) ?? "Chat is only available in multiplayer.";
+
     ShipGrid? FindShipBySelector(string selector)
     {
         if (InvariantParsing.TryParseInt(selector.TrimStart('#'), out int index) && index >= 1 && index <= Grids.Ships.Count)

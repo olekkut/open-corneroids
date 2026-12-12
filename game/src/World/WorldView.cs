@@ -1,8 +1,10 @@
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Content.Vfs;
 using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Game.Multiplayer;
 using OpenCorneroids.Game.Persistence;
 using OpenCorneroids.Game.Player;
 using OpenCorneroids.Game.Settings;
@@ -11,9 +13,11 @@ using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Debugging;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
+using OpenCorneroids.Simulation.Multiplayer;
 using OpenCorneroids.Simulation.Persistence;
 using OpenCorneroids.Simulation.Settings;
 using OpenCorneroids.Simulation.Shapes;
+using Orientation = OpenCorneroids.Simulation.Shapes.Orientation;
 
 namespace OpenCorneroids.Game.World;
 
@@ -24,6 +28,15 @@ namespace OpenCorneroids.Game.World;
 public partial class WorldView : Node3D, IDebugConsoleHost
 {
     public event Action? ExitRequested;
+
+    /// <summary>Ours: raised when the player runs console <c>connect &lt;addr[:port]&gt;</c> in-world.</summary>
+    public event Action<string, int>? ConnectRequested;
+
+    /// <summary>Ours: active multiplayer host or client controller, or null in single-player.</summary>
+    public MultiplayerWorldController? Network { get; private set; }
+
+    /// <summary>Ours: true while connected as a remote multiplayer client (server owns saves and sv_ rules).</summary>
+    public bool IsRemoteClient => Network?.IsRemoteClient == true;
 
     public ItemsetDef Itemset { get; private set; } = null!;
     public BlockTextures Textures { get; private set; } = null!;
@@ -75,6 +88,9 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     ThrownTorches _torches = null!;
     HeldItem _held = null!;
     FloatingItems? _drops;
+    IContentSource? _contentView;
+    PlayMode? _networkBoundMode;
+    bool _networkEventsBound;
     string _packId = "";
     Vector3 _eye;
     readonly ShipPhysics _shipPhysics = new();
@@ -117,12 +133,18 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         SetupAsync(loaded, info, saved, null).GetAwaiter().GetResult();
 
     /// <summary>Builds the world asynchronously, optionally reporting step-by-step progress.</summary>
-    public async Task<bool> SetupAsync(LoadedItemset loaded, WorldInfo info, WorldSnapshot? saved = null, ProgressReporter? onProgress = null)
+    public async Task<bool> SetupAsync(
+        LoadedItemset loaded,
+        WorldInfo info,
+        WorldSnapshot? saved = null,
+        ProgressReporter? onProgress = null,
+        bool isRemoteClient = false)
     {
         // The F3 timers start again with this world (what loading costs is not a frame).
         PerfMonitor.Timers.Restart();
         if (onProgress != null) await onProgress("Compiling block textures & materials...", 0.40);
         var itemset = loaded.Itemset!;
+        _contentView = loaded.View;
         var textures = BlockTextures.Create(loaded);
         var palette = BlockPalette.Build(itemset, textures);
         // Asteroids are built from grid blocks, so an itemset needs at least one single-cell block to make a world.
@@ -194,7 +216,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         }
         else
         {
-            if (saved is null)
+            if (saved is null || (isRemoteClient && saved.Inventory.All(s => s is null)))
             {
                 int leftOver = StartingKit.Give(Inventory, itemset, Crafting.MainInventory);
                 if (leftOver > 0) GD.PushWarning($"Starting kit: {leftOver} items did not fit the inventory");
@@ -248,7 +270,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         camera.MenusOpen = () => MenusOpen;
         camera.MenuRequested += OpenGameMenu;
         camera.HelpRequested += ShowWelcome;
-        _welcomePending = Cvars.Bool(Simulation.Settings.Cvars.Welcome);
+        _welcomePending = !isRemoteClient && Cvars.Bool(Simulation.Settings.Cvars.Welcome);
         camera.SaveRequested += () => Save();
         camera.MakeCurrent();
         camera.AddChild(SpaceDust.Create());
@@ -289,10 +311,119 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     {
         // The store outlives this world; leaving the handler would keep the whole view alive.
         _cvarSubscription.OnExitTree(() => Cvars.Changed -= OnSettingChanged);
+        UnbindMultiplayerEvents();
+        Network?.Shutdown("World closed");
         SoundSystem.Current?.StopWorldSounds();
         Voxels?.Parts.Clear();
         base._ExitTree();
     }
+
+    /// <summary>Ours: starts hosting this world as an ENet listen server on <paramref name="port"/>.</summary>
+    public bool StartMultiplayerHost(int port, out string? error)
+    {
+        EnsureMultiplayerController();
+        BindMultiplayerEvents();
+        if (!Network!.StartHost(this, _contentView, port, out error))
+        {
+            UnbindMultiplayerEvents();
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Ours: attaches an already-connected multiplayer client session to this world.</summary>
+    public void AttachMultiplayerClient(
+        ENetClientTransport transport,
+        ClientSession session,
+        WorldSyncClient syncClient,
+        string remoteEndpoint)
+    {
+        EnsureMultiplayerController();
+        BindMultiplayerEvents();
+        if (Creatures is not null && IsInstanceValid(Creatures))
+            Creatures.ProcessMode = ProcessModeEnum.Disabled;
+        Network!.AttachClient(this, _contentView, transport, session, syncClient, remoteEndpoint);
+    }
+
+    /// <summary>Ours: spawns a floating item received from a multiplayer server.</summary>
+    public void SpawnNetworkFloatingItem(int itemId, int quantity, Vector3 position, Vector3 velocity)
+    {
+        if (Creative || quantity <= 0) return;
+        EnsureDrops().Drop(itemId, quantity, position, velocity, pickupDelay: 0.0);
+    }
+
+    /// <summary>Ours: spawns a projectile visual received from a multiplayer server.</summary>
+    public void SpawnNetworkProjectile(int projectileDefId, Vector3 origin, Vector3 velocity)
+    {
+        if (_shots is null || !Itemset.Projectiles.TryGetValue(projectileDefId, out var def))
+            return;
+        if (velocity.LengthSquared() < 1e-6f)
+            return;
+        float speedScale = def.Speed > 1e-3f ? velocity.Length() / def.Speed : 1f;
+        _shots.Fire(def, origin, velocity.Normalized(), Vector3.Zero, fromPlayer: false, speedScale: speedScale);
+    }
+
+    void EnsureMultiplayerController()
+    {
+        if (Network is not null && IsInstanceValid(Network)) return;
+        Network = new MultiplayerWorldController { Name = "Network" };
+        AddChild(Network);
+    }
+
+    void BindMultiplayerEvents()
+    {
+        if (Network is null) return;
+        if (!_networkEventsBound)
+        {
+            Grids.BlockBroken += OnNetworkBlockBroken;
+            Player.ContainerOpened += OnNetworkContainerOpened;
+            Player.ConsoleSeatChanged += OnNetworkConsoleSeatChanged;
+            _windows.ContainerClosed += OnNetworkContainerClosed;
+            _networkEventsBound = true;
+        }
+        RebindPlayModeNetworkEvents(Player.Mode);
+    }
+
+    void UnbindMultiplayerEvents()
+    {
+        if (_networkEventsBound)
+        {
+            if (Grids is not null) Grids.BlockBroken -= OnNetworkBlockBroken;
+            if (Player is not null && IsInstanceValid(Player))
+            {
+                Player.ContainerOpened -= OnNetworkContainerOpened;
+                Player.ConsoleSeatChanged -= OnNetworkConsoleSeatChanged;
+            }
+            if (_windows is not null && IsInstanceValid(_windows))
+                _windows.ContainerClosed -= OnNetworkContainerClosed;
+            _networkEventsBound = false;
+        }
+        RebindPlayModeNetworkEvents(null);
+    }
+
+    void RebindPlayModeNetworkEvents(PlayMode? nextMode)
+    {
+        if (_networkBoundMode is not null)
+            _networkBoundMode.BlockPlaced -= OnNetworkBlockPlaced;
+        _networkBoundMode = nextMode;
+        if (_networkBoundMode is not null)
+            _networkBoundMode.BlockPlaced += OnNetworkBlockPlaced;
+    }
+
+    void OnNetworkBlockPlaced(BlockGrid grid, Vector3I cell, ushort block, Orientation orientation) =>
+        Network?.NotifyLocalBlockPlaced(grid, cell, block, orientation);
+
+    void OnNetworkBlockBroken(BlockTarget target) =>
+        Network?.NotifyLocalBlockBroken(target);
+
+    void OnNetworkContainerOpened(BlockGrid grid, Int3 cell, Inventory container) =>
+        Network?.NotifyLocalContainerOpened(grid, cell, container);
+
+    void OnNetworkContainerClosed() =>
+        Network?.NotifyLocalContainerClosed();
+
+    void OnNetworkConsoleSeatChanged(BlockGrid grid, Int3 cell, bool sit) =>
+        Network?.NotifyLocalConsoleSeat(grid, cell, sit);
 
     /// <summary>Runs <c>autoexec.cfg</c> now if it has not run yet in this world, so commands given later (such as
     /// <c>--console</c>) come after it, as in Source.</summary>
@@ -356,8 +487,11 @@ public partial class WorldView : Node3D, IDebugConsoleHost
             _welcomePending = false;
             if (!Player.InputLocked) ShowWelcome();
         }
-        using (PerfMonitor.Measure(PerfMonitor.Ships))
-            _shipPhysics.Advance(delta, Grids, Player.PilotShip, Player.PilotControls((float)delta));
+        if (!IsRemoteClient)
+        {
+            using (PerfMonitor.Measure(PerfMonitor.Ships))
+                _shipPhysics.Advance(delta, Grids, Player.PilotShip, Player.PilotControls((float)delta));
+        }
         SoundSystem.Current?.SyncThrusters(Grids.Ships, Player.GlobalPosition);
         DoorTickRules.StepWorldDoors((float)delta, Player.IsDead, Player.PilotShip is not null, StepAllDoors);
     }
@@ -400,6 +534,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         _hud.SetControls(mode.Controls + "   F5 save");
         Player.SetMode(mode);
         _held.SetMode(mode);
+        if (_networkEventsBound) RebindPlayModeNetworkEvents(mode);
     }
 
     /// <summary>

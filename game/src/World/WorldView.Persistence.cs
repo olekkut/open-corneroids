@@ -122,6 +122,12 @@ public partial class WorldView
 
     public string? Save()
     {
+        if (IsRemoteClient)
+        {
+            GD.Print($"Not saving '{Info.Name}': world saves are owned by the multiplayer server");
+            _hud.Flash("World save is owned by the server");
+            return null;
+        }
         if (HoldSaves)
         {
             GD.Print($"Not saving '{Info.Name}': the load has not been confirmed yet, so the file keeps what it had");

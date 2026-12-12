@@ -4,11 +4,14 @@ using OpenCorneroids.Content.Discovery;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Game.Multiplayer;
 using OpenCorneroids.Game.Persistence;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
 using OpenCorneroids.Simulation.GameRules;
+using OpenCorneroids.Simulation.Multiplayer;
 using OpenCorneroids.Simulation.Persistence;
+using OpenCorneroids.Simulation.Settings;
 
 namespace OpenCorneroids.Game;
 
@@ -18,12 +21,44 @@ namespace OpenCorneroids.Game;
 /// </summary>
 public partial class Main : Node
 {
+    sealed class PendingClientConnect : IDisposable
+    {
+        public ENetClientTransport? Transport;
+        public ClientSession? Session;
+        public WorldSyncClient? SyncClient;
+        bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            SyncClient?.Dispose();
+            SyncClient = null;
+            if (Session is not null)
+            {
+                if (Session.State is ClientSessionState.Connecting or ClientSessionState.Handshaking or ClientSessionState.Connected)
+                    Session.Disconnect("Connection aborted");
+                Session.Dispose();
+                Session = null;
+            }
+            if (Transport is not null)
+            {
+                Transport.Flush();
+                Transport.Dispose();
+                Transport = null;
+            }
+            Settings.GameSettings.Cvars.ServerRulesLocked = false;
+        }
+    }
+
     GameArgs _args = null!;
     TimedRunPolicy _timedPolicy;
     ContentLibrary _library = null!;
     IReadOnlyList<string> _roots = [];
     Node? _screen;
     WorldView? _loadingWorld;
+    PendingClientConnect? _pendingClient;
+    bool _hostStarted;
     readonly ScreenTransitionState _transitions = new();
     /// <summary>Parsed itemsets by entry, for matching a save's fingerprint; Def is null when the itemset does not parse.</summary>
     readonly Dictionary<ItemsetEntry, (ItemsetDef? Def, DiagnosticBag Diagnostics)> _parsed = new();
@@ -34,8 +69,11 @@ public partial class Main : Node
         _timedPolicy = TimedRunPolicy.From(_args.Frames, _args.Seconds, _args.ScreenshotPath, _args.QuitAfterSave, _args.RecordDir);
         GameInput.Register();
         Settings.GameSettings.Load();
+        if (_args.PlayerName is { Length: > 0 } cliName)
+            Settings.GameSettings.Cvars.SetString(Cvars.PlayerName, cliName);
         // Ours: procedural audio system lives on Main so UI clicks work in menus and world sounds pool across scenes.
-        AddChild(new SoundSystem { Name = "SoundSystem" });
+        if (!_args.DedicatedServer)
+            AddChild(new SoundSystem { Name = "SoundSystem" });
         // Closing the window must save first; _Notification accepts the quit once that is done.
         GetTree().AutoAcceptQuit = false;
         // The UI is laid out for 1280x720 and scaled to the window (project.godot, stretch mode canvas_items), so a
@@ -58,6 +96,13 @@ public partial class Main : Node
     public override void _Notification(int what)
     {
         if (what != NotificationWMCloseRequest) return;
+        if (_screen is DedicatedServerRunner dedicated && GodotObject.IsInstanceValid(dedicated))
+        {
+            dedicated.SaveAndShutdown();
+            _transitions.ConfirmClose();
+            Quit();
+            return;
+        }
         switch (_transitions.RequestClose())
         {
             case CloseRequestAction.Ignore:
@@ -68,6 +113,13 @@ public partial class Main : Node
             case CloseRequestAction.SaveWorldThenQuit:
                 if (_screen is WorldView world && GodotObject.IsInstanceValid(world))
                 {
+                    if (world.IsRemoteClient)
+                    {
+                        world.Network?.Shutdown("Window closed");
+                        _transitions.ConfirmClose();
+                        Quit();
+                        return;
+                    }
                     string? error;
                     try
                     {
@@ -106,9 +158,16 @@ public partial class Main : Node
     public override void _ExitTree()
     {
         _transitions.MarkExited();
+        DisposePendingClient();
         NodeLifetime.FreeSafely(_loadingWorld);
         _loadingWorld = null;
         base._ExitTree();
+    }
+
+    void DisposePendingClient()
+    {
+        _pendingClient?.Dispose();
+        _pendingClient = null;
     }
 
     public override void _Process(double delta) => TickTimedRun(delta);
@@ -139,6 +198,7 @@ public partial class Main : Node
         catch (Exception ex)
         {
             GD.PushError($"World load failed: {ex}");
+            DisposePendingClient();
             var pending = _loadingWorld;
             _loadingWorld = null;
             NodeLifetime.FreeSafely(pending);
@@ -177,7 +237,7 @@ public partial class Main : Node
 
         var world = new WorldView { Mapping = _args.TextureMapping };
         _loadingWorld = world;
-        world.ExitRequested += () => _ = LeaveWorldAsync(world);
+        WireWorldSignals(world);
 
         bool ok = await world.SetupAsync(loaded, info, saved: null, async (step, frac, detail, completed) =>
         {
@@ -215,6 +275,7 @@ public partial class Main : Node
         }
         Swap(world);
         ApplyNewWorldHooks(world);
+        MaybeStartHost(world);
         if (saveWhenReady) world.Save();
         return world;
     }
@@ -241,7 +302,7 @@ public partial class Main : Node
         }
 
         var world = new WorldView { Mapping = _args.TextureMapping };
-        world.ExitRequested += () => _ = LeaveWorldAsync(world);
+        WireWorldSignals(world);
         Swap(world);
         if (!world.Setup(loaded, info, saved))
         {
@@ -257,6 +318,14 @@ public partial class Main : Node
     {
         if (!IsAliveAndInTree() || !GodotObject.IsInstanceValid(world) || _screen != world) return;
         if (!_transitions.TryBeginLeave()) return;
+
+        if (world.IsRemoteClient)
+        {
+            world.Network?.Shutdown("Left multiplayer server");
+            _transitions.CompleteLeaveToMenu();
+            ShowMenu(null);
+            return;
+        }
 
         try
         {
@@ -501,6 +570,7 @@ public partial class Main : Node
             world.Flash(text, warning: true, seconds: 10);
         }
         ApplyHooks(world);
+        MaybeStartHost(world);
 
         GuardLosses(world, saved, acceptedCells, acceptedItems);
     }
@@ -541,7 +611,7 @@ public partial class Main : Node
 
         var world = new WorldView { Mapping = _args.TextureMapping };
         _loadingWorld = world;
-        world.ExitRequested += () => _ = LeaveWorldAsync(world);
+        WireWorldSignals(world);
 
         bool ok = await world.SetupAsync(loaded, info, saved, async (step, frac, detail, completed) =>
         {
@@ -706,6 +776,251 @@ public partial class Main : Node
         Swap(menu);
         menu.Setup(_library, _roots, error);
         return menu;
+    }
+
+    void WireWorldSignals(WorldView world)
+    {
+        world.ExitRequested += () => _ = LeaveWorldAsync(world);
+        world.ConnectRequested += (host, port) => StartGuardedLoad(gen => ConnectToServerAsync(host, port, gen));
+    }
+
+    void MaybeStartHost(WorldView world)
+    {
+        if (!_args.Host || _hostStarted || world.IsRemoteClient) return;
+        _hostStarted = true;
+        int port = _args.HostPort ?? Settings.GameSettings.Cvars.Int(Cvars.Port);
+        if (!world.StartMultiplayerHost(port, out var hostError))
+            world.Flash($"Could not host on UDP port {port}: {hostError}", warning: true, seconds: 8);
+    }
+
+    /// <summary>
+    /// Ours: connects to a remote multiplayer server, downloads its chunked <see cref="WorldSnapshot"/>, opens
+    /// <see cref="WorldView"/> in client mode, and runs any pending CLI hooks.
+    /// </summary>
+    async Task<WorldView?> ConnectToServerAsync(string host, int port, int generation)
+    {
+        string endpoint = NetEndpointParser.Format(host, port);
+        var loading = new LoadingScreen();
+        loading.Setup($"Joining {endpoint}");
+        Swap(loading);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!CanContinueLoad(generation, loading)) return null;
+
+        await loading.SetStep("Loading itemset & textures...", 0.15);
+        if (!CanContinueLoad(generation, loading)) return null;
+
+        string itemsetChoice = _args.Itemset ?? "auto";
+        if (PickItemset(itemsetChoice, out var itemsetProblem) is not { } entry)
+        {
+            FailClientConnect(generation, endpoint, itemsetProblem ?? $"Could not find itemset '{itemsetChoice}'.");
+            return null;
+        }
+
+        var packs = _args.TexturePacks.Select(_library.FindPack).OfType<PackInfo>().ToList();
+        var loaded = await Task.Run(() => _library.Load(entry, packs));
+        if (!CanContinueLoad(generation, loading)) return null;
+        foreach (var d in loaded.Diagnostics.AtLeast(Severity.Warning)) GD.PushWarning(d.ToString());
+        if (loaded.Itemset is null || loaded.BlockAtlas is null)
+        {
+            FailClientConnect(generation, endpoint,
+                $"Could not load {entry.Header.Name}: " + string.Join("; ", loaded.Diagnostics.AtLeast(Severity.Error).Take(3)));
+            return null;
+        }
+
+        await loading.SetStep($"Connecting to {endpoint}...", 0.30, completedNotice: "Itemset loaded");
+        if (!CanContinueLoad(generation, loading)) return null;
+
+        DisposePendingClient();
+        string playerName = _args.PlayerName ?? Settings.GameSettings.Cvars.GetString(Cvars.PlayerName);
+        string itemsetHash = NetItemsetHash.Compute(loaded.Itemset);
+
+        var pending = new PendingClientConnect();
+        _pendingClient = pending;
+
+        WorldSnapshot? receivedSnapshot = null;
+        string? failedReason = null;
+        bool loggedJoined = false;
+
+        Action<ServerWelcomeMessage> onJoined = welcome =>
+        {
+            loggedJoined = true;
+            GD.Print($"[client] Connected to {endpoint} as '{welcome.AssignedName}' (#{welcome.AssignedPlayerId})");
+        };
+        Action<RejectReason, string> onRejected = (reason, detail) =>
+        {
+            failedReason = string.IsNullOrWhiteSpace(detail) ? $"Rejected ({reason})" : detail;
+        };
+        Action<string> onKicked = reason =>
+        {
+            failedReason = $"Kicked: {reason}";
+        };
+        Action<string> onDisconnected = reason =>
+        {
+            failedReason ??= string.IsNullOrWhiteSpace(reason) ? "Disconnected from server" : reason;
+        };
+        Action<WorldSnapshot> onSnapshot = snap =>
+        {
+            receivedSnapshot = snap;
+        };
+
+        try
+        {
+            pending.Transport = new ENetClientTransport();
+            pending.Session = new ClientSession(pending.Transport, itemsetHash, playerName);
+            pending.SyncClient = new WorldSyncClient(pending.Session, Settings.GameSettings.Cvars);
+
+            pending.Session.Joined += onJoined;
+            pending.Session.Rejected += onRejected;
+            pending.Session.Kicked += onKicked;
+            pending.Session.Disconnected += onDisconnected;
+            pending.SyncClient.SnapshotReceived += onSnapshot;
+
+            pending.Session.Connect(host, port);
+        }
+        catch (Exception ex)
+        {
+            DisposePendingClient();
+            FailClientConnect(generation, endpoint, ex.Message);
+            return null;
+        }
+
+        ulong lastTickMsec = Time.GetTicksMsec();
+        double snapshotWaitElapsed = 0.0;
+        const double SnapshotWaitTimeoutSeconds = 20.0;
+
+        try
+        {
+            while (receivedSnapshot is null && failedReason is null)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (!CanContinueLoad(generation, loading) || !ReferenceEquals(_pendingClient, pending))
+                {
+                    DisposePendingClient();
+                    return null;
+                }
+
+                ulong nowMsec = Time.GetTicksMsec();
+                double dt = Math.Clamp((nowMsec - lastTickMsec) / 1000.0, 0.0, ShipPhysics.MaxFrame);
+                lastTickMsec = nowMsec;
+
+                pending.Session.Poll();
+                pending.Session.Tick(dt);
+
+                if (loggedJoined)
+                {
+                    snapshotWaitElapsed += dt;
+                    if (snapshotWaitElapsed >= SnapshotWaitTimeoutSeconds)
+                    {
+                        failedReason = "Timed out waiting for world snapshot from server.";
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (pending.Session is not null)
+            {
+                pending.Session.Joined -= onJoined;
+                pending.Session.Rejected -= onRejected;
+                pending.Session.Kicked -= onKicked;
+                pending.Session.Disconnected -= onDisconnected;
+            }
+            if (pending.SyncClient is not null)
+                pending.SyncClient.SnapshotReceived -= onSnapshot;
+        }
+
+        if (receivedSnapshot is null)
+        {
+            string reason = failedReason ?? "Disconnected before world snapshot arrived.";
+            DisposePendingClient();
+            FailClientConnect(generation, endpoint, reason);
+            return null;
+        }
+
+        GD.Print(FormattableString.Invariant(
+            $"[client] World snapshot received ('{receivedSnapshot.Name}', {receivedSnapshot.Ships.Count} ships)"));
+
+        await loading.SetStep("Rebuilding synced world...", 0.55, completedNotice: "World snapshot received");
+        if (!CanContinueLoad(generation, loading) || !ReferenceEquals(_pendingClient, pending))
+        {
+            DisposePendingClient();
+            return null;
+        }
+
+        var info = new WorldInfo(
+            receivedSnapshot.Name,
+            receivedSnapshot.Seed,
+            receivedSnapshot.Creative,
+            receivedSnapshot.TexturePacks,
+            FilePath: string.Empty);
+
+        var world = new WorldView { Mapping = _args.TextureMapping };
+        _loadingWorld = world;
+        WireWorldSignals(world);
+
+        bool ok = await world.SetupAsync(
+            loaded,
+            info,
+            saved: receivedSnapshot,
+            onProgress: async (step, frac, detail, completed) =>
+            {
+                pending.Session?.Poll();
+                if (!CanContinueLoad(generation, loading)) return;
+                await loading.SetStep(step, frac, detail, completed);
+            },
+            isRemoteClient: true);
+
+        if (!CanContinueLoad(generation, loading) || !ReferenceEquals(_pendingClient, pending))
+        {
+            DiscardLoadingWorld(world);
+            DisposePendingClient();
+            return null;
+        }
+
+        if (!ok)
+        {
+            DiscardLoadingWorld(world);
+            DisposePendingClient();
+            FailClientConnect(generation, endpoint, $"{entry.Header.Name} has no placeable single-cell blocks with textures.");
+            return null;
+        }
+
+        // Transfer ownership of the live transport/session/sync client into WorldView.
+        var transport = pending.Transport!;
+        var session = pending.Session!;
+        var syncClient = pending.SyncClient!;
+        pending.Transport = null;
+        pending.Session = null;
+        pending.SyncClient = null;
+        _pendingClient = null;
+
+        _loadingWorld = null;
+        if (!_transitions.CompleteLoadToWorld(generation))
+        {
+            syncClient.Dispose();
+            session.Dispose();
+            transport.Dispose();
+            NodeLifetime.FreeSafely(world);
+            return null;
+        }
+
+        Swap(world);
+        world.AttachMultiplayerClient(transport, session, syncClient, endpoint);
+        ApplyNewWorldHooks(world);
+        return world;
+    }
+
+    void FailClientConnect(int generation, string endpoint, string reason)
+    {
+        GD.PushWarning($"[client] Connection to {endpoint} failed: {reason}");
+        if (_timedPolicy.ShouldTick && _args.ConnectHost is not null)
+        {
+            GetTree().Quit(1);
+            return;
+        }
+        if (IsAliveAndInTree() && _transitions.EndLoadToMenu(generation))
+            ShowMenu($"Could not connect to {endpoint}: {reason}");
     }
 
     void Swap(Node screen)

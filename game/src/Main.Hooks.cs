@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Discovery;
+using OpenCorneroids.Game.Multiplayer;
 using OpenCorneroids.Game.Persistence;
 using OpenCorneroids.Game.Player;
 using OpenCorneroids.Game.Ui;
@@ -29,6 +30,21 @@ public partial class Main
 
     void RunCliStartup()
     {
+        if (_args.DedicatedServer)
+        {
+            var dedicated = new DedicatedServerRunner { Name = "DedicatedServer" };
+            Swap(dedicated);
+            if (!dedicated.Start(_library, _args))
+                GetTree().Quit(1);
+            return;
+        }
+
+        if (_args.ConnectHost is { } connectHost)
+        {
+            StartGuardedLoad(gen => ConnectToServerAsync(connectHost, _args.ConnectPort, gen));
+            return;
+        }
+
         var savePlan = CliArgRules.PlanStartupSave(_args.NewWorld is not null, _timedPolicy);
         WorldView? world = null;
         if (_args.Load is { } name)
@@ -77,7 +93,7 @@ public partial class Main
     void TickTimedRun(double delta)
     {
         // --screenshot / --quit-after-save / standalone --seconds, --frames or --record: run until due, then act and quit.
-        if (_timedDone || !_timedPolicy.ShouldTick || _screen is null or LoadingScreen) return;
+        if (_timedDone || !_timedPolicy.ShouldTick || _screen is null or LoadingScreen or DedicatedServerRunner) return;
         int measureFrom = _timedPolicy.MeasureFromFrame;
         if (++_worldFrames == measureFrom)
         {
@@ -114,10 +130,14 @@ public partial class Main
             string? saveError = _screen is WorldView world
                 ? world.HoldSaves ? "the load is waiting for a confirmation" : world.Save()
                 : "no world is running";
+            if (_screen is WorldView savingWorld && GodotObject.IsInstanceValid(savingWorld))
+                savingWorld.Network?.Shutdown("Timed run complete");
             GD.Print(saveError is null ? $"Saved at {moment}; quitting (--quit-after-save)" : $"Not saved ({saveError}); quitting");
             GetTree().Quit(saveError is null ? 0 : 1);
             return;
         }
+        if (_screen is WorldView activeWorld && GodotObject.IsInstanceValid(activeWorld))
+            activeWorld.Network?.Shutdown("Timed run complete");
         if (!_timedPolicy.ShouldScreenshot)
             GD.Print($"Timed run complete at {moment}; quitting");
         GetTree().Quit(0);
@@ -193,6 +213,7 @@ public partial class Main
         bool pilotAfterCommands = pilotView is not null && world.Grids.Ships.Count == 0 && _args.ConsoleCommands.Count > 0;
         if (pilotView is { } view && !pilotAfterCommands) world.PilotFirstShip(view);
         if (_args.Holds.Count > 0) world.Player.Hold(_args.Holds);
+        MaybeStartHost(world);
         world.RunAutoexec();
         foreach (var cmd in _args.ConsoleCommands)
             world.DebugConsole.RunCommand(cmd);

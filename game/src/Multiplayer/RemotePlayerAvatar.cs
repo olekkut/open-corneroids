@@ -349,6 +349,22 @@ public partial class RemotePlayerAvatar : Node3D
         }
     }
 
+    /// <summary>
+    /// Unbinds mesh and material references immediately so a caller disposing shared <see cref="AstronautVisualAssets"/>
+    /// never races with deferred <see cref="Node.QueueFree"/> teardown.
+    /// </summary>
+    public void DetachVisualAssets()
+    {
+        if (_meshInstance is not null && GodotObject.IsInstanceValid(_meshInstance))
+        {
+            _meshInstance.Mesh = null;
+            _meshInstance.MaterialOverride = null;
+        }
+
+        _sharedAssets = null;
+        ReleaseOwnedAssets();
+    }
+
     public override void _Notification(int what)
     {
         if (what == NotificationPredelete)

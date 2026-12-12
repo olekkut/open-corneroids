@@ -180,6 +180,9 @@ public partial class FlyCamera
         _windows.OpenCrafting(station, title);
     }
 
+    /// <summary>Ours: raised after the local player opens a block container (for multiplayer last-write-wins sync).</summary>
+    public event Action<BlockGrid, Int3, Inventory>? ContainerOpened;
+
     /// <summary>Opens the chest at <paramref name="cell"/> of <paramref name="grid"/>, as E on it does.</summary>
     public void OpenContainer(BlockGrid grid, Int3 cell, ContainerComponent container)
     {
@@ -192,6 +195,7 @@ public partial class FlyCamera
         var inventory = grid.OpenContainer(cell, container);
         OpenContainerWindow(inventory, ContainerRules.Size(container).Width,
             () => _grids.Contains(grid) && grid.Containers.TryGet(cell) == inventory);
+        ContainerOpened?.Invoke(grid, cell, inventory);
     }
 
     /// <summary>
