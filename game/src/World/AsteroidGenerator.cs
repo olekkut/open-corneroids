@@ -1,5 +1,6 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.World;
 
@@ -18,10 +19,13 @@ public static class AsteroidGenerator
         var noise = new FastNoiseLite { Seed = seed, NoiseType = FastNoiseLite.NoiseTypeEnum.Simplex, Frequency = 0.07f };
         var rng = new RandomNumberGenerator { Seed = (ulong)seed };
 
-        // If an itemset has no asteroid blocks at all, build from whatever opaque cubes it has.
+        // If an itemset has no asteroid blocks at all, build from whatever single-cell blocks it has
+        // (preferring opaque cubes, then falling back to any grid block including cutouts).
         // Only single-cell blocks: the generator writes the chunk grid, which holds no multi-blocks.
-        var anyRock = palette.Where(i => i.Get<AsteroidComponent>() is not null).Where(i => !palette.IsObject(i)).ToList();
-        if (anyRock.Count == 0) anyRock = palette.GridIndices.Where(i => !palette.IsCutout(i)).Take(3).ToList();
+        var anyRock = RockPaletteRules.PickRockPalette(
+            palette.Where(i => i.Get<AsteroidComponent>() is not null).Where(i => !palette.IsObject(i)),
+            palette.GridIndices.Where(i => !palette.IsCutout(i)),
+            palette.GridIndices);
 
         Rock[] rocks =
         [
@@ -32,7 +36,8 @@ public static class AsteroidGenerator
         foreach (var rock in rocks)
         {
             var ofType = palette.Where(i => i.Get<AsteroidComponent>()?.AsteroidType == rock.Type).Where(i => !palette.IsObject(i)).OrderBy(i => palette.Item(i).ItemId).ToList();
-            if (ofType.Count == 0) ofType = anyRock;
+            IReadOnlyList<ushort> rockPalette = ofType.Count > 0 ? ofType : anyRock;
+            if (rockPalette.Count == 0) continue;
             var minerals = palette.Where(i => i.Get<MineralComponent>()?.AsteroidType == rock.Type).Where(i => !palette.IsObject(i))
                 .Select(i => (Block: i, Weight: Math.Max(1, palette.Item(i).Get<MineralComponent>()!.Rarity))).ToList();
             int totalWeight = minerals.Sum(m => m.Weight);
@@ -46,7 +51,7 @@ public static class AsteroidGenerator
                 float density = rock.Radius - new Vector3(x, y, z).Length() + noise.GetNoise3D(p.X, p.Y, p.Z) * rock.Radius * 0.45f;
                 if (density <= 0) continue;
 
-                ushort block = ofType[0];
+                ushort block = rockPalette[0];
                 float roll = rng.Randf();
                 if (totalWeight > 0 && roll < 0.05f)
                 {
@@ -54,9 +59,9 @@ public static class AsteroidGenerator
                     foreach (var mineral in minerals)
                         if ((pick -= mineral.Weight) <= 0) { block = mineral.Block; break; }
                 }
-                else if (ofType.Count > 1 && roll < 0.13f)
+                else if (rockPalette.Count > 1 && roll < 0.13f)
                 {
-                    block = ofType[rng.RandiRange(1, ofType.Count - 1)];
+                    block = rockPalette[rng.RandiRange(1, rockPalette.Count - 1)];
                 }
                 world.SetRaw(new Vector3I((int)p.X, (int)p.Y, (int)p.Z), block);
             }
