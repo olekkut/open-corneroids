@@ -75,12 +75,19 @@ public sealed class Cvar
     public bool AppliesOnLoad { get; init; }
 
     /// <summary>The value as typed in the console and written to config files: <c>1</c>, <c>20</c>, <c>0.25</c>.</summary>
-    public string Format(double value) => Kind switch
+    public string Format(double value)
     {
-        CvarKind.Bool => value != 0 ? "1" : "0",
-        CvarKind.Int => ((long)Math.Round(value)).ToString(CultureInfo.InvariantCulture),
-        _ => value.ToString("0.######", CultureInfo.InvariantCulture),
-    };
+        if (!double.IsFinite(value))
+            return value.ToString(CultureInfo.InvariantCulture);
+
+        return Kind switch
+        {
+            CvarKind.Bool => value != 0 ? "1" : "0",
+            CvarKind.Int when Math.Round(value) is >= long.MinValue and < 9223372036854775808.0 =>
+                ((long)Math.Round(value)).ToString(CultureInfo.InvariantCulture),
+            _ => value.ToString("0.######", CultureInfo.InvariantCulture),
+        };
+    }
 
     /// <summary>The allowed values, for help text: <c>0/1</c>, <c>0..512</c>, <c>0.1..50</c>, <c>any</c>.</summary>
     public string RangeText => Kind == CvarKind.Bool

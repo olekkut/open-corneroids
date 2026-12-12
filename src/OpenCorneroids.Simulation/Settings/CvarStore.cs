@@ -68,8 +68,13 @@ public sealed class CvarStore
             error = $"Setting '{cvar.Name}' is not in this store.";
             return false;
         }
+        if (!double.IsFinite(value))
+        {
+            error = $"{cvar.Format(value)} is outside {cvar.Name}'s range {cvar.RangeText}.";
+            return false;
+        }
         if (cvar.Kind == CvarKind.Bool) value = value != 0 ? 1 : 0;
-        if (!double.IsFinite(value) || value < cvar.Min || value > cvar.Max ||
+        if (value < cvar.Min || value > cvar.Max ||
             (cvar.Kind == CvarKind.Int && value != Math.Round(value)))
         {
             error = $"{cvar.Format(value)} is outside {cvar.Name}'s range {cvar.RangeText}.";
