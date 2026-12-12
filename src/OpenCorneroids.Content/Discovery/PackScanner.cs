@@ -293,7 +293,7 @@ public static class PackScanner
 
     static IEnumerable<string> SafeFiles(string dir)
     {
-        try { return Directory.GetFiles(dir); }
+        try { return Directory.GetFiles(dir).Order(StringComparer.OrdinalIgnoreCase); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 }

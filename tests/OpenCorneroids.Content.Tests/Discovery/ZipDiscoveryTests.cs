@@ -274,4 +274,24 @@ public class ZipDiscoveryTests
         Assert.NotNull(loaded.Itemset);
         Assert.Equal("ZipCustomItemset", loaded.Itemset.Header.Key);
     }
+
+    [Fact]
+    public void Scan_MultipleZipPacks_OrdersDeterministicallyByOrdinalIgnoreCase()
+    {
+        using var tree = new TempTree();
+        string[] creationOrder =
+        [
+            "zeta", "alpha", "Bravo", "kilo", "charlie", "Delta",
+            "juliet", "echo", "Foxtrot", "india", "golf", "Hotel",
+        ];
+
+        foreach (var name in creationOrder)
+            CreateItemsetZip(tree.At($"mods/{name}.zip"), prefix: "Content");
+
+        var diag = new DiagnosticBag();
+        var packs = PackScanner.Scan([tree.Root], diag);
+
+        var expected = creationOrder.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Equal(expected, packs.Select(p => p.Id).ToArray());
+    }
 }
