@@ -114,7 +114,7 @@ public static class PackScanner
                 bool hasItemsets = source.List("Blocksets", ".xml").Any();
                 bool hasExe = entries.Any(e =>
                 {
-                    var name = Path.GetFileName(e.FullName);
+                    var name = Path.GetFileName(ContentPath.Normalize(e.FullName));
                     return name.Equals("Corneroids.exe", StringComparison.OrdinalIgnoreCase)
                         || name.Equals("Corneroids.exe.deploy", StringComparison.OrdinalIgnoreCase);
                 });
