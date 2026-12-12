@@ -78,7 +78,7 @@ public sealed partial class GridSet
     public void RemoveShip(ShipGrid ship)
     {
         if (!_ships.Remove(ship)) return;
-        ship.QueueFree();
+        NodeLifetime.FreeSafely(ship);
     }
 
     /// <summary>

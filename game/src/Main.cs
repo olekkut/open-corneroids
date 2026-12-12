@@ -128,11 +128,7 @@ public partial class Main : Node
 
     public override void _ExitTree()
     {
-        if (_loadingWorld is { } pending && GodotObject.IsInstanceValid(pending))
-        {
-            if (pending.IsInsideTree()) pending.QueueFree();
-            else pending.Free();
-        }
+        NodeLifetime.FreeSafely(_loadingWorld);
         _loadingWorld = null;
         base._ExitTree();
     }
@@ -233,14 +229,14 @@ public partial class Main : Node
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
         {
             _loadingWorld = null;
-            if (GodotObject.IsInstanceValid(world)) world.Free();
+            NodeLifetime.FreeSafely(world);
             return null;
         }
 
         if (!ok)
         {
             _loadingWorld = null;
-            world.QueueFree();
+            NodeLifetime.FreeSafely(world);
             ShowMenu($"{settings.Itemset.Header.Name} has no placeable single-cell blocks with textures.");
             return null;
         }
@@ -249,7 +245,7 @@ public partial class Main : Node
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
         {
             _loadingWorld = null;
-            if (GodotObject.IsInstanceValid(world)) world.Free();
+            NodeLifetime.FreeSafely(world);
             return null;
         }
 
@@ -584,14 +580,14 @@ public partial class Main : Node
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
         {
             _loadingWorld = null;
-            if (GodotObject.IsInstanceValid(world)) world.Free();
+            NodeLifetime.FreeSafely(world);
             return null;
         }
 
         if (!ok)
         {
             _loadingWorld = null;
-            world.QueueFree();
+            NodeLifetime.FreeSafely(world);
             ShowMenu($"{entry.Header.Name} has no placeable single-cell blocks with textures.");
             return null;
         }
@@ -600,7 +596,7 @@ public partial class Main : Node
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
         {
             _loadingWorld = null;
-            if (GodotObject.IsInstanceValid(world)) world.Free();
+            NodeLifetime.FreeSafely(world);
             return null;
         }
 
@@ -775,7 +771,7 @@ public partial class Main : Node
 
     void Swap(Node screen)
     {
-        _screen?.QueueFree();
+        NodeLifetime.FreeSafely(_screen);
         _screen = screen;
         _worldFrames = 0;
         _worldSeconds = 0;

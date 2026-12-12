@@ -619,8 +619,8 @@ public abstract partial class BlockGrid : Node3D
         foreach (var p in obj.ModelCells) RemoveSolid(p);
         foreach (var p in obj.FullCells) _fullCells.Remove(p);
         RebuildFacesAgainst(obj.FullCells);
-        if (_objectLights.Remove(obj.Id, out var light)) light.QueueFree();
-        if (obj.Node is { } node) node.QueueFree();
+        if (_objectLights.Remove(obj.Id, out var light)) NodeLifetime.FreeSafely(light);
+        if (obj.Node is { } node) NodeLifetime.FreeSafely(node);
         else Unbatch(obj);
         ObjectChanged(obj, added: false);
         Revision++;
@@ -717,7 +717,7 @@ public abstract partial class BlockGrid : Node3D
             if (obj.Door is not null) continue;
             if (on && obj.Node is { } node)
             {
-                node.QueueFree();
+                NodeLifetime.FreeSafely(node);
                 obj.Node = null;
                 Batch(obj);
             }
@@ -755,7 +755,7 @@ public abstract partial class BlockGrid : Node3D
             }
         if (OpaqueBatch.IsEmpty && CutoutBatch.IsEmpty)
         {
-            _objectChunkNodes[slot]?.QueueFree();
+            NodeLifetime.FreeSafely(_objectChunkNodes[slot]);
             _objectChunkNodes[slot] = null;
             return;
         }
@@ -1032,7 +1032,7 @@ public abstract partial class BlockGrid : Node3D
     /// <summary>Recreates the lights of light-emitting blocks and the powered-cell set from the cells.</summary>
     void RebuildLights()
     {
-        foreach (var light in _lights.Values) light.QueueFree();
+        foreach (var light in _lights.Values) NodeLifetime.FreeSafely(light);
         _lights.Clear();
         _powered.Clear();
         _guns.Clear();
@@ -1197,7 +1197,7 @@ public abstract partial class BlockGrid : Node3D
         var mesh = ChunkMesher.Build(this, chunk * ChunkSize, ChunkSize, _textures.Opaque, _textures.Cutout);
         if (mesh is null)
         {
-            _chunkNodes[slot]?.QueueFree();
+            NodeLifetime.FreeSafely(_chunkNodes[slot]);
             _chunkNodes[slot] = null;
             return;
         }
@@ -1211,7 +1211,7 @@ public abstract partial class BlockGrid : Node3D
 
     void UpdateLight(Vector3I p, ushort block)
     {
-        if (_lights.Remove(p, out var old)) old.QueueFree();
+        if (_lights.Remove(p, out var old)) NodeLifetime.FreeSafely(old);
         if (block == BlockPalette.Air || _lights.Count >= MaxLights) return;
         if (_palette.Item(block).Get<LightComponent>() is not { } light) return;
         var omni = PointLights.Make(light.Light.Color, light.Light.Radius);
