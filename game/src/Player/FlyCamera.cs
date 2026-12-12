@@ -556,7 +556,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
             }
             if (fnKey.IsAction(GameInput.ToggleHud))
             {
-                _hud.Visible = !_hud.Visible;
+                _hud.HudVisible = !_hud.HudVisible;
                 GetViewport().SetInputAsHandled();
                 return;
             }
