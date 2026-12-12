@@ -207,4 +207,79 @@ public class SuitTests
         suit.Tick(0.2);
         Assert.Equal(1, changes);
     }
+
+    [Fact]
+    public void NegativePowerRecharge_NeverDropsPowerBelowZero()
+    {
+        var (suit, _) = New();
+        var drainBuff = new SuitBuff(Overcharge, 10, 0, -Suit.BaseMaxPower);
+        suit.Restore(new SuitState(100, 100, new ItemStack?[Suit.SlotCount], [drainBuff]));
+        Assert.True(suit.PowerRecharge < 0);
+
+        suit.Tick(2.0);
+
+        Assert.Equal(0.0, suit.Power);
+    }
+
+    [Fact]
+    public void TryConsume_RefusedWhenDead()
+    {
+        var (suit, inventory) = New(S(Potion, 2), S(Overcharge, 2));
+        suit.Die();
+        Assert.True(suit.IsDead);
+
+        Assert.NotNull(suit.TryConsume(inventory, 0));
+        Assert.NotNull(suit.TryConsume(inventory, 1));
+        Assert.True(suit.IsDead);
+        Assert.Equal(0.0, suit.Health);
+        Assert.Empty(suit.Buffs);
+        Assert.Equal(S(Potion, 2), inventory.Slots[0]);
+        Assert.Equal(S(Overcharge, 2), inventory.Slots[1]);
+    }
+
+    [Fact]
+    public void TryConsume_InstantWithNegativeSecondaryField_ClampsAtZero()
+    {
+        var baseSet = Set();
+        const int healDrainPowerId = 90;
+        const int powerDrainHealthId = 91;
+        var extraItems = baseSet.Items.Concat(
+        [
+            Item(healDrainPowerId, "consumable", 16, components: [new ConsumableComponent(ConsumableKind.Instant, 0, 25, -50, 0, default)]),
+            Item(powerDrainHealthId, "consumable", 16, components: [new ConsumableComponent(ConsumableKind.Instant, 0, -30, 50, 0, default)]),
+        ]).ToArray();
+        var set = new ItemsetDef
+        {
+            Path = baseSet.Path,
+            Header = baseSet.Header,
+            Items = extraItems,
+            ItemsById = extraItems.ToDictionary(i => i.ItemId),
+            ItemsByBlockId = baseSet.ItemsByBlockId,
+            Projectiles = baseSet.Projectiles,
+            Blueprints = baseSet.Blueprints,
+            DefaultItems = baseSet.DefaultItems,
+            Fingerprint = baseSet.Fingerprint,
+        };
+
+        var inventory = Inventory.ForItemset(set, 4);
+        inventory.SetSlot(0, S(healDrainPowerId, 1));
+        inventory.SetSlot(1, S(powerDrainHealthId, 1));
+        var suit = new Suit(set);
+
+        // Positive health + negative power clamps power to 0 (never negative)
+        suit.SetHealth(50);
+        suit.SetPowerLevel(10);
+        Assert.Null(suit.TryConsume(inventory, 0));
+        Assert.Equal(75.0, suit.Health);
+        Assert.Equal(0.0, suit.Power);
+        Assert.False(suit.IsDead);
+
+        // Positive power + lethal negative health clamps health to 0 and triggers Die()
+        suit.SetHealth(20);
+        suit.SetPowerLevel(10);
+        Assert.Null(suit.TryConsume(inventory, 1));
+        Assert.Equal(0.0, suit.Health);
+        Assert.Equal(60.0, suit.Power);
+        Assert.True(suit.IsDead);
+    }
 }

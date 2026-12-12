@@ -133,6 +133,7 @@ public sealed class Suit
     public string? TryConsume(Inventory inventory, int inventorySlot)
     {
         ArgumentNullException.ThrowIfNull(inventory);
+        if (IsDead) return "You are dead";
         if (inventory.Slots[inventorySlot] is not { } stack || !itemset.ItemsById.TryGetValue(stack.ItemId, out var item)
             || item.Get<ConsumableComponent>() is not { } effect)
             return "That can't be used";
@@ -140,8 +141,16 @@ public sealed class Suit
         {
             bool helps = (effect.Health > 0 && Health < MaxHealth) || (effect.Power > 0 && Power < MaxPower);
             if (!helps) return effect.Health > 0 ? "Health is already full" : "Power is already full";
-            Health = Math.Min(MaxHealth, Health + effect.Health);
-            Power = Math.Min(MaxPower, Power + effect.Power);
+            Health = Math.Clamp(Health + effect.Health, 0, MaxHealth);
+            Power = Math.Clamp(Power + effect.Power, 0, MaxPower);
+            inventory.TryTakeFromSlot(inventorySlot, 1);
+            if (Health <= 0)
+            {
+                Die();
+                return null;
+            }
+            Changed?.Invoke();
+            return null;
         }
         else
         {
@@ -150,10 +159,10 @@ public sealed class Suit
             {
                 Health = Math.Max(0, effect.Health),
             });
+            inventory.TryTakeFromSlot(inventorySlot, 1);
+            Changed?.Invoke();
+            return null;
         }
-        inventory.TryTakeFromSlot(inventorySlot, 1);
-        Changed?.Invoke();
-        return null;
     }
 
     /// <summary>Spends <paramref name="amount"/> power if it is all there; otherwise spends nothing.</summary>
@@ -265,7 +274,7 @@ public sealed class Suit
         }
         if (changed) ClampHealth();
         var before = (int)Power;
-        Power = Math.Min(MaxPower, Power + PowerRecharge * seconds);
+        Power = Math.Clamp(Power + PowerRecharge * seconds, 0, MaxPower);
         var healthBefore = (int)Health;
         if (HealthRegenPerSecond > 0 && double.IsFinite(HealthRegenPerSecond) && Health < MaxHealth)
             Health = Math.Min(MaxHealth, Health + HealthRegenPerSecond * seconds);
