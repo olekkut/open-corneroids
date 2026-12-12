@@ -44,15 +44,23 @@ public static class PackScanner
 
     public static PackInfo? Detect(string folder, string id, DiagnosticBag diagnostics)
     {
+        if (string.IsNullOrEmpty(folder))
+        {
+            diagnostics.Report(Severity.Info, Codes.PackUnrecognized,
+                "no Content folder or known atlas PNGs found; ignored", folder);
+            return null;
+        }
         if (File.Exists(folder) || (folder.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(folder)))
             return DetectZip(folder, id, diagnostics);
 
-        if (FindContentRoot(folder) is { } content)
+        var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if (FindContentRoot(normalized) is { } content)
         {
             var source = IndexedSource.FromFolder(id, content);
             bool hasItemsets = source.List("Blocksets", ".xml").Any();
-            var installDir = Path.GetDirectoryName(content)!;
-            bool hasExe = HasFile(installDir, "Corneroids.exe") || HasFile(installDir, "Corneroids.exe.deploy");
+            var installDir = Path.GetDirectoryName(content);
+            bool hasExe = !string.IsNullOrEmpty(installDir)
+                && (HasFile(installDir, "Corneroids.exe") || HasFile(installDir, "Corneroids.exe.deploy"));
             // A copy of an install's data without its program (as the game's own bundle ships it) still carries the
             // game's compiled shaders, which itemset mods never do.
             bool hasEngineData = source.List("Shaders", ".xnb").Any();
@@ -60,7 +68,7 @@ public static class PackScanner
             return new PackInfo(id, kind, folder, source, kind == PackKind.GameInstall ? IdentifyVanilla(source) : null);
         }
 
-        var loose = SafeFiles(folder)
+        var loose = SafeFiles(normalized)
             .Where(f => LooseTextureTargets.ContainsKey(Path.GetFileName(f)))
             .Select(f => KeyValuePair.Create(LooseTextureTargets[Path.GetFileName(f)], f))
             .ToList();
@@ -287,12 +295,14 @@ public static class PackScanner
 
     static IEnumerable<string> SafeDirectories(string dir)
     {
+        if (string.IsNullOrEmpty(dir)) return [];
         try { return Directory.GetDirectories(dir).Order(StringComparer.OrdinalIgnoreCase); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
     static IEnumerable<string> SafeFiles(string dir)
     {
+        if (string.IsNullOrEmpty(dir)) return [];
         try { return Directory.GetFiles(dir).Order(StringComparer.OrdinalIgnoreCase); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }

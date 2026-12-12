@@ -224,4 +224,33 @@ public class LibraryTests
             CultureInfo.CurrentCulture = previous;
         }
     }
+
+    [Fact]
+    public void PackScanner_Detect_RelativeContentDirectory_DoesNotThrow()
+    {
+        using var tree = new TempTree();
+        tree.Write("Corneroids.exe", "MZ");
+        tree.Write("Content/Blocksets/defaultItemset.xml", MiniItemset.Xml());
+
+        var previousCwd = Directory.GetCurrentDirectory();
+        try
+        {
+            Directory.SetCurrentDirectory(tree.Root);
+
+            var diag = new DiagnosticBag();
+            var pack = PackScanner.Detect("Content", "rel-install", diag);
+            Assert.NotNull(pack);
+            Assert.Equal(PackKind.GameInstall, pack.Kind);
+
+            var trailingSlashPack = PackScanner.Detect("Content/", "rel-install-slash", diag);
+            Assert.NotNull(trailingSlashPack);
+            Assert.Equal(PackKind.GameInstall, trailingSlashPack.Kind);
+
+            Assert.Null(PackScanner.Detect("", "empty", diag));
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(previousCwd);
+        }
+    }
 }
