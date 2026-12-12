@@ -85,4 +85,15 @@ public class AstronautMotionTests
         Assert.Equal(0f, velocity.Y, 4);
         Assert.Equal(0f, velocity.Z, 4);
     }
+
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void Step_NonFiniteDt_LeavesVelocityUnchanged(float badDt)
+    {
+        var initial = new Vector3(1, -2, 3);
+        var result = Step(initial, Keys(Forward, forward: true), badDt);
+        Assert.Equal(initial, result);
+    }
 }

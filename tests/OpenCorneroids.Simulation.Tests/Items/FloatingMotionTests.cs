@@ -59,4 +59,28 @@ public class FloatingMotionTests
     {
         Assert.Equal((Vector3.One, Vector3.Zero), FloatingMotion.Step(Vector3.One, Vector3.Zero, 0.98, 1));
     }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Step_NonFiniteSeconds_LeavesStateUnchanged(double badSeconds)
+    {
+        var pos = new Vector3(1, 2, 3);
+        var vel = new Vector3(3, -1, 0.5f);
+        Assert.Equal((pos, vel), FloatingMotion.Step(pos, vel, 0.98, badSeconds));
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Step_NonFiniteDrag_ReturnsFiniteState(double badDrag)
+    {
+        var pos = new Vector3(1, 2, 3);
+        var vel = new Vector3(3, -1, 0.5f);
+        var (nextPos, nextVel) = FloatingMotion.Step(pos, vel, badDrag, 0.1);
+        Assert.True(float.IsFinite(nextPos.X) && float.IsFinite(nextPos.Y) && float.IsFinite(nextPos.Z));
+        Assert.True(float.IsFinite(nextVel.X) && float.IsFinite(nextVel.Y) && float.IsFinite(nextVel.Z));
+    }
 }

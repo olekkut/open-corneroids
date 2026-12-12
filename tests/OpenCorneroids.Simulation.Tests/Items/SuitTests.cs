@@ -282,4 +282,28 @@ public class SuitTests
         Assert.Equal(60.0, suit.Power);
         Assert.True(suit.IsDead);
     }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Tick_NonFiniteSeconds_LeavesStateUnchanged(double badSeconds)
+    {
+        var set = Set();
+        var inventory = Inventory.ForItemset(set, 4);
+        inventory.SetSlot(0, S(Overcharge, 1));
+        var suit = new Suit(set);
+        Assert.Null(suit.TryConsume(inventory, 0));
+        suit.SetHealth(60);
+        suit.SetPowerLevel(40);
+        double healthBefore = suit.Health;
+        double powerBefore = suit.Power;
+        double buffLeftBefore = Assert.Single(suit.Buffs).SecondsLeft;
+
+        suit.Tick(badSeconds);
+
+        Assert.Equal(healthBefore, suit.Health);
+        Assert.Equal(powerBefore, suit.Power);
+        Assert.Equal(buffLeftBefore, Assert.Single(suit.Buffs).SecondsLeft);
+    }
 }

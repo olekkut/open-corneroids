@@ -260,7 +260,7 @@ public sealed class Suit
     /// <summary>Recharges power, regenerates health and runs buffs down by <paramref name="seconds"/> of game time.</summary>
     public void Tick(double seconds)
     {
-        if (seconds <= 0 || IsDead) return;
+        if (!double.IsFinite(seconds) || seconds <= 0 || IsDead) return;
         bool changed = false;
         for (int i = buffs.Count - 1; i >= 0; i--)
         {

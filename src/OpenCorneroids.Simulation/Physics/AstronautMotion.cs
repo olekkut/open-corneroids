@@ -60,7 +60,7 @@ public static class AstronautMotion
     /// <param name="speedMultiplier">Scales every acceleration and limit (1 = as tuned).</param>
     public static Vector3 Step(Vector3 velocity, Input input, float dt, Tuning tuning, float speedMultiplier = 1f)
     {
-        if (dt <= 0) return velocity;
+        if (!float.IsFinite(dt) || dt <= 0) return velocity;
         float scale = float.IsFinite(speedMultiplier) ? Math.Clamp(speedMultiplier, 0.05f, 100f) : 1f;
         float keyAccel = tuning.KeyAcceleration * scale;
         float boostAccel = tuning.BoostAcceleration * scale;

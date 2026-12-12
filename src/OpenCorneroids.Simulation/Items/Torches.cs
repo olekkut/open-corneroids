@@ -137,7 +137,7 @@ public static class Torches
     /// </summary>
     public static (Vector3 Delta, bool Burning) Step(ref ThrownTorch torch, double dt, Tuning tuning)
     {
-        if (!(dt > 0)) return (Vector3.Zero, torch.RemainingMs > 0);
+        if (!double.IsFinite(dt) || dt <= 0 || !float.IsFinite((float)dt)) return (Vector3.Zero, torch.RemainingMs > 0);
         torch.RemainingMs -= dt * 1000;
         float seconds = (float)dt;
         float decel = Math.Max(0, Finite(tuning.Deceleration));

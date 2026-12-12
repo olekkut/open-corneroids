@@ -273,4 +273,25 @@ public class CreatureTests
         p.Update(0.016, w);
         Assert.True(p.Removing);
     }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Update_NonFiniteDt_LeavesStateUnchanged(double badDt)
+    {
+        var w = new World();
+        var p = new MineralParasite(0, Cell, Floor, w);
+        var posBefore = p.Position;
+        var velBefore = p.Velocity;
+        double clockBefore = p.AiClockMs;
+
+        p.Update(badDt, w);
+
+        Assert.Equal(0.0, p.Age);
+        Assert.Equal(clockBefore, p.AiClockMs);
+        Assert.Equal(posBefore, p.Position);
+        Assert.Equal(velBefore, p.Velocity);
+        Assert.False(p.Removing);
+    }
 }
