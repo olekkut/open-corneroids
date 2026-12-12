@@ -378,4 +378,41 @@ public class CraftingTests
     [InlineData(10, 5)]
     public void Half_a_batch_is_half_of_what_can_be_afforded_and_at_least_one(int affordable, int expected) =>
         Assert.Equal(expected, Crafting.HalfBatch(affordable));
+
+    [Fact]
+    public void TryCraft_RepeatedHugeIngredientOverflowingLong_FailsWithoutModifyingInventory()
+    {
+        ItemDef[] items =
+        [
+            Item(Rock, "asteroid", 64, Block(Rock, health: 5, powerToDrill: 1)),
+            Item(Plate, "ingredient", int.MaxValue),
+        ];
+        var hugeStackSet = new ItemsetDef
+        {
+            Path = TestSet.Path,
+            Header = TestSet.Header,
+            Items = items,
+            ItemsById = items.ToDictionary(i => i.ItemId),
+            ItemsByBlockId = items.Where(i => i.Block is not null).ToDictionary(i => i.Block!.BlockId),
+            Projectiles = TestSet.Projectiles,
+            Blueprints = [],
+            DefaultItems = [],
+            Fingerprint = "huge-stack",
+        };
+
+        // Case 1: 6 * int.MaxValue * 0x40000000 overflows signed long to negative and (int)total to int.MinValue (skipped).
+        var bpFree = Bp("OverflowFree", CraftingStation.CraftingTable,
+            [S(Rock, int.MaxValue), S(Rock, int.MaxValue), S(Rock, int.MaxValue), S(Rock, int.MaxValue), S(Rock, int.MaxValue), S(Rock, int.MaxValue)],
+            S(Plate, 1));
+        var emptyInventory = Inventory.ForItemset(hugeStackSet, 2);
+        AssertFailsUntouched(emptyInventory, bpFree, times: 0x40000000, set: hugeStackSet);
+
+        // Case 2: 3 * int.MaxValue * int.MaxValue overflows signed long to negative and wraps (int)total to +3.
+        var bpCheap = Bp("OverflowCheap", CraftingStation.CraftingTable,
+            [S(Rock, int.MaxValue), S(Rock, int.MaxValue), S(Rock, int.MaxValue)],
+            S(Plate, 1));
+        var rockInventory = Inventory.ForItemset(hugeStackSet, 2);
+        Assert.Equal(0, rockInventory.Add(Rock, 3));
+        AssertFailsUntouched(rockInventory, bpCheap, times: int.MaxValue, set: hugeStackSet);
+    }
 }
