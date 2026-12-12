@@ -266,6 +266,7 @@ public abstract class PlayMode
     /// </summary>
     protected bool TryPlace(Vector3 eye, Aim aim, ushort block, Func<bool> pay)
     {
+        if (!GodotObject.IsInstanceValid(aim.Grid) || !Grids.Contains(aim.Grid)) return false;
         if (!Palette.IsObject(block))
             return CanPlaceAt(eye, aim.Grid, aim.Before) && pay() && aim.Grid.Set(aim.Before, block, Orientation);
 

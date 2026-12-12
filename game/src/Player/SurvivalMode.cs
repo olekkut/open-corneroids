@@ -3,6 +3,7 @@ using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
 using OpenCorneroids.Simulation.Combat;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 
 namespace OpenCorneroids.Game.Player;
@@ -248,7 +249,12 @@ public sealed class SurvivalMode : PlayMode
             _drillTime = 0;
         }
 
-        var item = Palette.Item(cell.Grid.BlockOf(cell));
+        if (!TargetLiveness.TryResolveBlock(true, cell.Grid, g => GodotObject.IsInstanceValid(g) && Grids.Contains(g), g => g.BlockOf(cell), out var blockIndex))
+        {
+            StopDrilling();
+            return;
+        }
+        var item = Palette.Item(blockIndex);
         var block = item.Block!;
         bool bites = Mining.CanMine(power, block);
         Sparks(cell, bites, delta);

@@ -2,6 +2,7 @@ using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
@@ -64,7 +65,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     }
 
     /// <summary>The body: where the camera is on foot; at the console while seated, wherever the view is.</summary>
-    Vector3 Projectiles.ITarget.Center => _seat is { } seat && IsInstanceValid(seat.Ship)
+    Vector3 Projectiles.ITarget.Center => TryGetLiveSeat(out var seat)
         ? seat.Ship.ToGlobal((Vector3)seat.Cell + new Vector3(0.5f, 0.5f, 0.5f))
         : GlobalPosition;
 
@@ -288,7 +289,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     float _holdTime;
 
     /// <summary>The ship being piloted, or null when standing.</summary>
-    public ShipGrid? PilotShip => _seat?.Ship;
+    public ShipGrid? PilotShip => TryGetLiveSeat(out var seat) ? seat.Ship : null;
 
     /// <summary>How the camera follows the ship while piloting. <see cref="PilotView.Fixed"/> (a screenshot hook) leaves
     /// it where it was when the pilot sat down.</summary>
@@ -328,6 +329,51 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     bool _primaryHeld;
     BlockTarget _target;
     Aim _aim;
+
+    bool IsGridLive(BlockGrid grid) => IsInstanceValid(grid) && _grids.Contains(grid);
+
+    bool TryGetLiveTarget(out BlockTarget target, out ushort block)
+    {
+        if (TargetLiveness.TryResolveBlock(_hasTarget, _hasTarget ? _target.Grid : null, IsGridLive, g => g.BlockOf(_target), out block))
+        {
+            target = _target;
+            return true;
+        }
+        _hasTarget = false;
+        target = default;
+        return false;
+    }
+
+    BlockTarget? LiveTarget() => TryGetLiveTarget(out var target, out _) ? target : null;
+
+    Aim? LiveAim()
+    {
+        if (TargetLiveness.IsAimLive(_hasTarget, _hasTarget ? _aim.Grid : null, IsGridLive, g => g.IsSolid(_aim.Hit)))
+            return _aim;
+        _hasTarget = false;
+        return null;
+    }
+
+    bool TryGetLiveSeat(out Seat seat)
+    {
+        if (_seat is { } current && TargetLiveness.IsSeatLive(current.Ship, IsGridLive))
+        {
+            seat = current;
+            return true;
+        }
+        seat = default!;
+        return false;
+    }
+
+    void ClearLostSeat()
+    {
+        _seat = null;
+        _seatLookBehindCamera = null;
+        _primaryHeld = _secondaryHeld = false;
+        _hud.SetPiloting(false);
+        _hud.SelectionVisible = true;
+        _hud.SetControls(_mode.Controls + "   F5 save");
+    }
     /// <summary>Our own frame rate: <see cref="Engine.GetFramesPerSecond"/> averages whole seconds since startup, so
     /// right after a world loads it still reports the loading hitch ("FPS 1") for a while.</summary>
     double _fpsWindow;
@@ -549,7 +595,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
                 {
                     if (_bindTool is not null) ApplyBindToolClick();
                     else if (_beaconTool) ApplyBeaconToolClick();
-                    else _mode.PrimaryReleased(GlobalPosition, _hasTarget ? _aim : null);
+                    else _mode.PrimaryReleased(GlobalPosition, LiveAim());
                 }
                 _primaryHeld = false;
                 break;
@@ -567,11 +613,11 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
                 {
                     case MouseButton.Left:
                         _primaryHeld = true;
-                        if (_bindTool is null && !_beaconTool) _mode.PrimaryPressed(_hasTarget ? _target : null);
+                        if (_bindTool is null && !_beaconTool) _mode.PrimaryPressed(LiveTarget());
                         break;
                     case MouseButton.Right:
                         _secondaryHeld = true;
-                        if (_bindTool is null && !_beaconTool) _mode.SecondaryPressed(GlobalPosition, _hasTarget ? _aim : null);
+                        if (_bindTool is null && !_beaconTool) _mode.SecondaryPressed(GlobalPosition, LiveAim());
                         break;
                     case MouseButton.Middle:
                         if (_bindTool is null && !_beaconTool) Turn(NextOrientation);
@@ -695,15 +741,20 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// fire thrusters and guns; in flight-assistant mode (H) the mouse steers and LMB fires all guns. E or Esc stands up.</summary>
     void PilotInput(InputEvent @event)
     {
+        if (!TryGetLiveSeat(out var seat))
+        {
+            ClearLostSeat();
+            return;
+        }
         bool captured = Input.MouseMode == Input.MouseModeEnum.Captured;
         switch (@event)
         {
             case InputEventMouseMotion motion when captured:
-                if (FlightAssist && _seat is { Component.GunsOnly: false })
+                if (FlightAssist && !seat.Component.GunsOnly)
                 {
                     _mouseDelta += motion.Relative;
                 }
-                else if (_seat is { } seat && View == PilotView.Seat && BoundCameraPose(seat) is { } cam)
+                else if (View == PilotView.Seat && BoundCameraPose(seat) is { } cam)
                 {
                     // A camera block in use turns itself, not the seat's look, which waits where it was, as in the original.
                     seat.Ship.Consoles.CameraLooks.Rotate(cam.Cell, motion.Relative.X, motion.Relative.Y, MouseSensitivity, CameraPitchLimit);
@@ -765,7 +816,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// <summary>Places at the current aim (the pinned one, if any); <c>--place</c> uses it.</summary>
     public void PlaceAtAim()
     {
-        if (PinnedAim is { } pin) _mode.Place(GlobalPosition, pin);
+        if (PinnedAim is { } pin && TargetLiveness.IsAimLive(true, pin.Grid, IsGridLive, g => g.IsSolid(pin.Hit))) _mode.Place(GlobalPosition, pin);
         else if (_grids.Raycast(GlobalPosition, -GlobalTransform.Basis.Z, Reach, out var aim)) _mode.Place(GlobalPosition, aim);
         else _mode.PlaceInSpace(GlobalPosition);
     }
@@ -773,7 +824,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// <summary>E at the current aim (the pinned one, if any); <c>--launch</c> uses it on a console.</summary>
     public void InteractAtAim()
     {
-        if (PinnedAim is { } pin && _grids.Contains(pin.Grid) && pin.Grid.IsSolid(pin.Hit))
+        if (PinnedAim is { } pin && TargetLiveness.IsAimLive(true, pin.Grid, IsGridLive, g => g.IsSolid(pin.Hit)))
             (_hasTarget, _aim, _target) = (true, pin, pin.Grid.TargetAt(pin.Hit));
         Interact();
     }
@@ -895,21 +946,21 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// </summary>
     void Interact()
     {
-        if (!CanUseTarget) return;
-        if (_target.Object is { Door: not null } door)
+        if (!CanUseTarget || !TryGetLiveTarget(out var target, out var block)) return;
+        if (target.Object is { Door: not null } door)
         {
-            _target.Grid.ToggleDoor(door);
+            target.Grid.ToggleDoor(door);
             return;
         }
-        var item = _grids.Palette.Item(_target.Grid.BlockOf(_target));
+        var item = _grids.Palette.Item(block);
         if (item.Get<ConsoleComponent>() is not null)
         {
-            UseConsole(_target);
+            UseConsole(target);
             return;
         }
         if (item.Get<ContainerComponent>() is { } container)
         {
-            OpenContainer(_target.Grid, _target.Object?.Origin ?? _target.Cell.ToInt3(), container);
+            OpenContainer(target.Grid, target.Object?.Origin ?? target.Cell.ToInt3(), container);
             return;
         }
         if (item.Get<CraftingStationComponent>() is not { } station)
@@ -1014,6 +1065,12 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     public void StandUp(string message = "Standing", bool warning = false)
     {
         if (_seat is not { } seat) return;
+        if (!TargetLiveness.IsSeatLive(seat.Ship, IsGridLive))
+        {
+            ClearLostSeat();
+            if (warning) _hud.Flash(message, warning: true);
+            return;
+        }
         var (eye, _) = StandingSpot();
         _seat = null;
         _hud.SetPiloting(false);
@@ -1103,22 +1160,22 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// </summary>
     void EditBlock()
     {
-        if (CanUseTarget)
+        ValidateBindTool();
+        BlockTarget target = default;
+        ushort block = BlockPalette.Air;
+        bool hasUsableTarget = CanUseTarget && TryGetLiveTarget(out target, out block);
+        if (hasUsableTarget && _grids.Palette.Item(block).Get<ConsoleComponent>() is { } consoleComp)
         {
-            var block = _target.Grid.BlockOf(_target);
-            if (block != BlockPalette.Air && _grids.Palette.Item(block).Get<ConsoleComponent>() is { } consoleComp)
+            var consoleCell = target.Object is { } o ? o.Origin.ToGodot() : target.Cell;
+            target.Grid.Consoles.GetOrCreate(consoleCell.ToInt3(), consoleComp.Buttons, consoleComp.GunsOnly);
+            // Either of this console's tools in hand (triggers or camera): F opens its window, as in the original.
+            if (_bindTool is { } bt && bt.Grid == target.Grid && bt.ConsoleCell == consoleCell)
             {
-                var consoleCell = _target.Object is { } o ? o.Origin.ToGodot() : _target.Cell;
-                _target.Grid.Consoles.GetOrCreate(consoleCell.ToInt3(), consoleComp.Buttons, consoleComp.GunsOnly);
-                // Either of this console's tools in hand (triggers or camera): F opens its window, as in the original.
-                if (_bindTool is { } bt && bt.Grid == _target.Grid && bt.ConsoleCell == consoleCell)
-                {
-                    OpenConsoleWindow(_target.Grid, consoleCell, consoleComp);
-                    return;
-                }
-                EquipConsoleBindTool(_target.Grid, consoleCell, consoleComp);
+                OpenConsoleWindow(target.Grid, consoleCell, consoleComp);
                 return;
             }
+            EquipConsoleBindTool(target.Grid, consoleCell, consoleComp);
+            return;
         }
 
         if (_bindTool is { } activeBt)
@@ -1127,11 +1184,9 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
             return;
         }
 
-        if (!CanUseTarget) return;
-        var aimedBlock = _target.Grid.BlockOf(_target);
-        if (aimedBlock == BlockPalette.Air) return;
-        var item = _grids.Palette.Item(aimedBlock);
-        if (_grids.Palette.IsPowered(aimedBlock) && _target.Grid.Systems.NetworkOf(_target) is { } network)
+        if (!hasUsableTarget) return;
+        var item = _grids.Palette.Item(block);
+        if (_grids.Palette.IsPowered(block) && target.Grid.Systems.NetworkOf(target) is { } network)
         {
             OpenPowerWindow(network);
             return;
@@ -1142,22 +1197,22 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
 
     void ApplyBindToolClick()
     {
+        ValidateBindTool();
         if (_bindTool is not { } bt) return;
-        if (!_hasTarget || _target.Grid != bt.Grid || _aimDistance > BindReach)
+        if (!TryGetLiveTarget(out var target, out var targetBlock)) return;
+        if (target.Grid != bt.Grid || _aimDistance > BindReach)
         {
-            if (_hasTarget && _target.Grid == bt.Grid && _aimDistance > BindReach)
+            if (target.Grid == bt.Grid && _aimDistance > BindReach)
                 _hud.Flash("Move closer (within 3 m) to bind blocks", warning: true);
             // Only blocks of the console's own ship or structure, triggers and cameras alike. For cameras that is Ours:
             // the original binds any camera block in reach, even on another object.
-            else if (_hasTarget && _target.Grid != bt.Grid)
+            else if (target.Grid != bt.Grid)
                 _hud.Flash("Blocks can only be bound on the same ship or structure", warning: true);
             return;
         }
 
-        var targetCell = _target.Object is { } obj ? obj.Origin.ToGodot() : _target.Cell;
+        var targetCell = target.Object is { } obj ? obj.Origin.ToGodot() : target.Cell;
         if (targetCell == bt.ConsoleCell) return;
-        var targetBlock = _target.Grid.BlockOf(_target);
-        if (targetBlock == BlockPalette.Air) return;
         var targetItem = _grids.Palette.Item(targetBlock);
 
         if (bt.Kind == BindToolKind.Camera)
@@ -1251,7 +1306,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// </summary>
     public (Vector3 Eye, Vector3 Velocity) StandingSpot()
     {
-        if (_seat is not { } seat) return (GlobalPosition, WorldVelocity);
+        if (!TryGetLiveSeat(out var seat)) return (GlobalPosition, WorldVelocity);
         var ship = seat.Ship;
         var frame = ConsoleFrame(seat);
         var center = SeatCenter(seat);
@@ -1474,7 +1529,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         {
             if (_bindTool is not null) ApplyBindToolClick();
             else if (_beaconTool) ApplyBeaconToolClick();
-            else _mode.PrimaryReleased(GlobalPosition, _hasTarget ? _aim : null);
+            else _mode.PrimaryReleased(GlobalPosition, LiveAim());
         }
     }
 
@@ -1512,12 +1567,9 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         // The ship went away, its console was broken, or its power network fell below zero: the pilot is thrown out.
         if (_seat is { } seat)
         {
-            if (!_grids.Contains(seat.Ship))
+            if (!TargetLiveness.IsSeatLive(seat.Ship, IsGridLive))
             {
-                _seat = null;
-                _seatLookBehindCamera = null;
-                _hud.SetPiloting(false);
-                _hud.SelectionVisible = true;
+                ClearLostSeat();
             }
             else if (ConsoleAt(seat.Ship, seat.Cell) is null)
             {
@@ -1569,7 +1621,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
 
         if (PinnedAim is { } pin)
         {
-            (_hasTarget, _aim) = (_grids.Contains(pin.Grid) && pin.Grid.IsSolid(pin.Hit), pin);
+            (_hasTarget, _aim) = (TargetLiveness.IsAimLive(true, pin.Grid, IsGridLive, g => g.IsSolid(pin.Hit)), pin);
             if (!_hasTarget) PinnedAim = null;
             else _aimDistance = GlobalPosition.DistanceTo(_aim.Grid.ToGlobal((Vector3)_aim.Hit + new Vector3(0.5f, 0.5f, 0.5f)));
         }
@@ -1614,8 +1666,8 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         _hud.SetStatus($"FPS {_fps}   position {p.X:0},{p.Y:0},{p.Z:0}" + (_riding is { } aboard ? $"   aboard {aboard.Name}" : "") +
                        _mode.Status + bindStatus +
                        (turnable ? $"   orientation {_mode.Orientation.Describe()}" : "") +
-                       (_hasTarget && _target.Grid.BlockOf(_target) is var looked && looked != BlockPalette.Air
-                           ? $"   looking at {_grids.Palette.Item(looked).Name}{ShipNote(_target.Grid)}" : ""));
+                       (TryGetLiveTarget(out var lookedTarget, out var looked)
+                           ? $"   looking at {_grids.Palette.Item(looked).Name}{ShipNote(lookedTarget.Grid)}" : ""));
         ApplyBob(Motor.Velocity.Length());
     }
 
@@ -1628,16 +1680,14 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
             return "Choose blocks you wish to control!\n\nPress F again to assign keys!";
         if (_beaconTool) return BeaconPrompt();
         if (!Rules.Bool(Simulation.Settings.Cvars.ShowHints)) return "";
-        if (!CanUseTarget) return "";
+        if (!CanUseTarget || !TryGetLiveTarget(out var target, out var block)) return "";
 
-        var block = _target.Grid.BlockOf(_target);
-        if (block == BlockPalette.Air) return "";
         var item = _grids.Palette.Item(block);
         if (item.Get<ConsoleComponent>() is not null)
             return "F to edit\nE to use";
 
-        bool canEdit = _grids.Palette.IsPowered(block) && _target.Grid.Systems.NetworkOf(_target) is not null;
-        bool canUse = _target.Object?.Door is not null || item.Get<CraftingStationComponent>() is not null
+        bool canEdit = _grids.Palette.IsPowered(block) && target.Grid.Systems.NetworkOf(target) is not null;
+        bool canUse = target.Object?.Door is not null || item.Get<CraftingStationComponent>() is not null
                       || item.Get<ContainerComponent>() is not null;
         return (canEdit, canUse) switch
         {

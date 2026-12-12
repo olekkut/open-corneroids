@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.Player;
 
@@ -65,7 +66,9 @@ public sealed class CreativeMode : PlayMode
     public override void PrimaryPressed(BlockTarget? target)
     {
         if (target is not { } t) return;
-        var name = Palette.Item(t.Grid.BlockOf(t)).Name;
+        if (!TargetLiveness.TryResolveBlock(true, t.Grid, g => GodotObject.IsInstanceValid(g) && Grids.Contains(g), g => g.BlockOf(t), out var block))
+            return;
+        var name = Palette.Item(block).Name;
         Grids.Break(t);
         Hud.Flash($"Mined {name}");
     }
