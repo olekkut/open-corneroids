@@ -80,6 +80,10 @@ public sealed class ZipSource : IContentSource
             : null;
     }
 
+    /// <summary>Maximum allowed decompressed size of a single archive entry (64 MiB).</summary>
+    public const int MaxEntryBytes = 64 * 1024 * 1024;
+    const int MaxInitialCapacity = 1024 * 1024;
+
     public bool TryOpen(string path, [NotNullWhen(true)] out Stream? stream)
     {
         if (!string.IsNullOrEmpty(path) && _entries.TryGetValue(ContentPath.Normalize(path), out var entryName))
@@ -91,12 +95,39 @@ public sealed class ZipSource : IContentSource
                     ?? archive.Entries.FirstOrDefault(e => string.Equals(e.FullName, entryName, StringComparison.OrdinalIgnoreCase));
                 if (entry is not null)
                 {
-                    var ms = entry.Length > 0 ? new MemoryStream((int)entry.Length) : new MemoryStream();
-                    using var es = entry.Open();
-                    es.CopyTo(ms);
-                    ms.Position = 0;
-                    stream = ms;
-                    return true;
+                    if (entry.Length < 0 || entry.Length > MaxEntryBytes)
+                    {
+                        stream = null;
+                        return false;
+                    }
+                    int initialCapacity = entry.Length > 0 ? (int)Math.Min(entry.Length, MaxInitialCapacity) : 0;
+                    var ms = new MemoryStream(initialCapacity);
+                    try
+                    {
+                        using var es = entry.Open();
+                        byte[] buffer = new byte[81920];
+                        long total = 0;
+                        int read;
+                        while ((read = es.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            total += read;
+                            if (total > MaxEntryBytes)
+                            {
+                                ms.Dispose();
+                                stream = null;
+                                return false;
+                            }
+                            ms.Write(buffer, 0, read);
+                        }
+                        ms.Position = 0;
+                        stream = ms;
+                        return true;
+                    }
+                    catch
+                    {
+                        ms.Dispose();
+                        throw;
+                    }
                 }
             }
             catch (Exception e) when (e is IOException or InvalidDataException)
