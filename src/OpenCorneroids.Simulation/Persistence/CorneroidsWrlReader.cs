@@ -474,7 +474,9 @@ public static class CorneroidsWrlReader
 
                     foreach (var (sx, sy, sz, formationBlob, blockIdsBlob, orientationsBlob) in sectorRows)
                     {
-                        byte[] formation = DecompressGzip(formationBlob, $"sector ({sx},{sy},{sz}) formation");
+                        byte[]? formation = TryDecompressGzip(formationBlob, $"sector ({sx},{sy},{sz}) formation", MaxFormationBytes);
+                        if (formation is null)
+                            throw new WorldSaveException($"Corrupt formation blob at sector ({sx},{sy},{sz}): expected 512 bytes, decompressed data exceeds {MaxFormationBytes} bytes");
                         if (formation.Length != 512)
                             throw new WorldSaveException($"Corrupt formation blob at sector ({sx},{sy},{sz}): expected 512 bytes, got {formation.Length}");
 
@@ -484,11 +486,11 @@ public static class CorneroidsWrlReader
 
                         if (solidCount == 0) continue;
 
-                        byte[] blockIds = DecompressGzip(blockIdsBlob, $"sector ({sx},{sy},{sz}) blockIds");
+                        byte[] blockIds = DecompressGzip(blockIdsBlob, $"sector ({sx},{sy},{sz}) blockIds", MaxSectorDataBytes);
                         if (blockIds.Length < solidCount)
                             throw new WorldSaveException($"Corrupt blockIds blob at sector ({sx},{sy},{sz}): expected {solidCount} bytes, got {blockIds.Length}");
 
-                        byte[] orientations = DecompressGzip(orientationsBlob, $"sector ({sx},{sy},{sz}) orientations");
+                        byte[] orientations = DecompressGzip(orientationsBlob, $"sector ({sx},{sy},{sz}) orientations", MaxSectorDataBytes);
                         if (orientations.Length < solidCount)
                             throw new WorldSaveException($"Corrupt orientations blob at sector ({sx},{sy},{sz}): expected {solidCount} bytes, got {orientations.Length}");
 
@@ -869,14 +871,32 @@ public static class CorneroidsWrlReader
         return cmd.ExecuteScalar() != null;
     }
 
-    private static byte[] DecompressGzip(byte[] data, string context)
+    private const int MaxFormationBytes = 512;
+    private const int MaxSectorDataBytes = 64 * 1024;
+
+    private static byte[] DecompressGzip(byte[] data, string context, int maxBytes)
+    {
+        return TryDecompressGzip(data, context, maxBytes)
+            ?? throw new WorldSaveException($"Decompressed GZIP stream for {context} exceeds maximum allowed size ({maxBytes} bytes).");
+    }
+
+    private static byte[]? TryDecompressGzip(byte[] data, string context, int maxBytes)
     {
         try
         {
             using var ms = new MemoryStream(data);
             using var gzip = new GZipStream(ms, CompressionMode.Decompress);
-            using var output = new MemoryStream();
-            gzip.CopyTo(output);
+            using var output = new MemoryStream(Math.Min(maxBytes, 4096));
+            byte[] buffer = new byte[Math.Min(maxBytes + 1, 8192)];
+            int total = 0;
+            int read;
+            while ((read = gzip.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (read > maxBytes - total)
+                    return null;
+                output.Write(buffer, 0, read);
+                total += read;
+            }
             return output.ToArray();
         }
         catch (Exception ex)
