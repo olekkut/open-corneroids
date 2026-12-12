@@ -68,7 +68,11 @@ Arguments after `--`:
 | `--frames=<n>` | Take the `--screenshot` at frame n (default 240), or with `--quit-after-save` run that many frames before saving and quitting (so held controls and flying ships are in the save). The screenshot run's frame rate is uncapped, so the moment n frames is depends on the machine: prefer `--seconds` |
 | `--seconds=<s>` | As `--frames`, but after s seconds of game time (the clock `--hold` counts in), the same moment on any machine. Wins over `--frames`. The log says the frame and time it fired at |
 | `--open=inventory` / `=crafting` / `=console` / `=power` / `=help` / `=debug` / `=welcome` / `=menu` / `=options` / `=container` | Open that window once the first world (new or loaded) is up. `crafting` shows the first crafting-table station; `container` opens the nearest chest beside the inventory, or an empty demo chest (the itemset's first chest size, else 5 × 4) when the world has none; `console` opens the "Control block" window of the first console; `power` opens the "Power network" popup of the first powered block; `help` opens the controls & mechanics window; `debug` opens the `` ` `` console; `welcome` the welcome window; `menu` the Game menu; `options` its Options |
-| `--menu=choose` / `=create` / `=options` / `=gameplay` / `=graphics` / `=controls` / `=sounds` | With no world started: open that main-menu page at once, for screenshots |
+| `--menu=choose` / `=create` / `=options` / `=gameplay` / `=graphics` / `=controls` / `=network` / `=sounds` | With no world started: open that main-menu page at once, for screenshots |
+| `--host` / `--host=<port>` | Start a listen server (host and play) on `sv_port` (default UDP `25712`) or `<port>` (`1024`–`65535`) |
+| `--connect=<addr[:port]>` | Skip the menu and join a multiplayer server by IPv4, hostname or bracketed IPv6 (`[::1]:25712`; default port `25712`) |
+| `--name=<player>` | Override your multiplayer display name (`cl_name`, up to 24 characters) for this run |
+| `--server` / `--server=<port>` | Run as a headless dedicated multiplayer server (with Godot `--headless`) listening on `sv_port` (default UDP `25712`) or `<port>` |
 | `--console=<cmd>[;<cmd>...]` | Run one or more console commands after the first world is up (e.g. `--console="sv_ricochet 1;sv_cheats 1;speed 3;tp 64 80 100"`) |
 | `--bind-console` / `=wide` / `=close` | Equip the first console's binding tool and frame either the whole ship (`wide`, default) or a close deck view within 3 m of a thruster (`close`); for screenshots |
 | `--bind-camera` | Bind the first camera block on a ship (or the world) to its first console (after `--place-on-ship=53`, before `--pilot=seat`) |
@@ -155,6 +159,8 @@ Controls (survival) follow the original's defaults:
   right of the hotbar): you move along with it, and when K ("Fixed camera when aboard") is on your view turns with the
   ship too, until you are about 2.5 m clear of it again. A ship or rock that comes to overlap you pushes you out
   without a bounce (ours: at most 2.5 m a frame).
+- **Multiplayer:** `Enter` opens chat (type a message and press `Enter` to send, `Esc` to cancel); hold `Tab` to show
+  the scoreboard (connected players, ping, blocks placed and deaths), as in the original.
 
 Multi-block blocks (doors, thrusters, guns, power blocks, big windows) are placed whole. While any block is selected,
 the preview shows its natural block faces wrapped in white 8-corner selector brackets covering its full footprint
@@ -232,14 +238,16 @@ Console colour-group keys, bound targets and bound cameras are saved with both t
 ## Menus and options
 
 The menus are the original's: a grey **Open Corneroids** window over a flight through stars and dust, with
-**Singleplayer**, Multiplayer (not in this version yet), **Options** and **Exit game**.
+**Singleplayer**, **Multiplayer**, **Options** and **Exit game**.
 
 - **Singleplayer** opens **Choose world**: your worlds, the selected one's itemset, save date and mode, **Play!**,
   **Create new** and **Remove selected** (it asks first). Damaged saves are listed in red, so you can see the damage and
   remove the file. **Create new world** asks for a name and an itemset; ours adds the seed, texture packs and creative.
-- **Options** has the original's Gameplay, Graphics and Controls pages plus ours: **Sounds** (the original's Sounds
-  button did nothing), each wired to a console setting (so `cl_fov 100` or `cl_volume 0.5` in the console and the
-  slider are the same thing), saved in `config.cfg`:
+- **Multiplayer** lets you host a listen server (**Host game**), connect to a server by address (**Join game**), or
+  open **Player setup** (**Options → Network**).
+- **Options** has the original's Gameplay, Graphics, Controls and **Network** pages plus ours: **Sounds** (the
+  original's Sounds button did nothing), each wired to a console setting (so `cl_fov 100`, `cl_name Pilot` or
+  `cl_volume 0.5` in the console and the widget are the same thing), saved in `config.cfg`:
   - **Gameplay:** Draw target squares (the asteroid and ship markers), View bobbing, Fixed camera when aboard, Show
     hints, Gamma (applied when you press Back), plus ours: Flight assistant and Welcome window on load.
   - **Graphics:** Resolution, Fullscreen, V-Sync, Lighting (dynamic lights; ours on by default), SSAO (Off/Low/High),
@@ -247,6 +255,10 @@ The menus are the original's: a grey **Open Corneroids** window over a flight th
   - **Controls:** Mouse sensitivity (0 to 3) and the key bindings: click a row and press a key (Esc cancels); a key
     used by another row moves to the new one. Number keys, Escape and the function keys can't be bound. Defaults puts
     every key back. The console's `bind` lists the bindings, and `bind <key> <action>` sets one.
+  - **Network:** Player name (`cl_name`, default `Astronaut`, max 24 characters), Server port (`sv_port`, UDP
+    `1024`–`65535`, default `25712`), Max players (`sv_max_players`, `1`–`32`, default `8`) and Interpolation
+    (`cl_interp`, `0`–`0.5` s, default `0.1`). While connected to a remote server, `sv_` fields are read-only because
+    the server owns them. Open directly from the command line with `--menu=network`.
   - **Sounds (ours):** Sound on/off (`cl_sound`, on by default), Master volume (`cl_volume`, 0–100%, 80% by default),
     Effects volume (`cl_volume_effects`), UI volume (`cl_volume_ui`), and Max voices (`cl_sound_voices`, 4–64, 32 by
     default). Changes apply live and write `config.cfg` when you finish dragging a slider or close the window.
@@ -256,6 +268,49 @@ The menus are the original's: a grey **Open Corneroids** window over a flight th
 The original 2012 game has no audio. Ours synthesises all sound effects procedurally in code (weapons, ship cannons,
 impacts, block breaks, drilling, placing, pickups, crafting, thrusters, doors, creatures, damage, low-health heartbeat
 and UI clicks) with 3D positional playback, enabled by default at 80% volume.
+
+## Multiplayer
+
+Multiplayer is **server-authoritative** over UDP (ENet), as in the original: the server validates handshakes (protocol
+version, itemset fingerprint and `sv_max_players`), streams the world as a chunked snapshot on join, owns every `sv_`
+setting and the `.ocworld` world save, and broadcasts live deltas (blocks, ships, remote astronauts, floating items,
+projectiles, creatures, combat/respawn, chests and console seats).
+
+- **Port to open / forward:** **UDP `25712`** by default (`sv_port`, range `1024`–`65535`).
+- **Host & Play (listen server):** use Main Menu → **Multiplayer** → **Host game**, or launch with
+  `--itemset=auto --host` (or `--host=<port>`, `--load=<world>`).
+- **Headless dedicated server:** run Godot headless with `--server` (optionally `--server=<port>`):
+  ```
+  <godot> --headless --path game -- --server --itemset=auto --new-world=DedicatedWorld
+  ```
+- **Join a server:** use Main Menu → **Multiplayer** → **Join game**, pass `--connect=<addr[:port]>` (with optional
+  `--name=<player>`), or run `connect <addr[:port]>` in the in-game console. IPv4 (`127.0.0.1:25712`), hostnames
+  (`example.org`) and bracketed IPv6 (`[::1]:25712`) are accepted; omitting `:port` uses `sv_port` (`25712`).
+- **In-game controls:** **`Enter`** opens chat; holding **`Tab`** shows the scoreboard while held (as in the original).
+  Remote players render with the astronaut model and a floating name tag.
+- **Chests & consoles:** chests follow the original's multiplayer rules — there is no locking; the server pushes full
+  contents on open and on every change, and the last write wins until the screen closes. Console seats allow one pilot
+  at a time and automatically vacate on taking damage, death or disconnect.
+- **Settings ownership:** the server owns all `sv_` settings and pushes them to clients on join and whenever a server
+  rule changes; local client attempts to change `sv_` cvars are refused while connected. Client preferences (`cl_`,
+  including `cl_name` and `cl_interp`) always stay local.
+
+Multiplayer console commands:
+
+| Command | What it does |
+|---|---|
+| `connect <addr[:port]>` | Connect to a multiplayer server (defaults to `sv_port`, `25712`) |
+| `disconnect` | Disconnect from the current multiplayer session |
+| `status` | Show position, mode, ship count, and multiplayer session/peer status when online |
+| `kick <name> [reason]` | Kick a player (by name or player ID) from a hosted server |
+| `say <message>` | Send a chat message in multiplayer |
+
+Local loopback smoke example (dedicated server + client in two terminals):
+
+```
+<godot> --headless --path game -- --server=25712 --itemset=auto --new-world=LoopbackTest
+<godot> --headless --path game -- --connect=127.0.0.1:25712 --name=Tester --seconds=3
+```
 
 ## Health, damage and death
 
@@ -304,9 +359,10 @@ The creatures are drawn with the original's own models and textures, read from t
 ## Settings (console variables)
 
 The game plays like the original out of the box, but nearly every rule can be changed from the console (`` ` ``), the
-way Source engine games do it. Settings starting with `sv_` are **world rules**: they are saved with the world, and a new
-world starts with the original game's. Settings starting with `cl_` are **your preferences**: they are kept in
-`config.cfg` and apply to every world.
+way Source engine games do it. Settings starting with `sv_` are **world rules**: they are saved with the world, a new
+world starts with the original game's defaults, and in multiplayer they are **owned by the server** (synced to clients
+on join and on change, and locked against local edits while connected). Settings starting with `cl_` are **your
+preferences**: they are kept in `config.cfg`, stay per client in multiplayer, and apply to every world.
 
 | Command | What it does |
 |---|---|
@@ -338,10 +394,11 @@ Some of the things that can be changed:
   `sv_impact_damage`, `sv_damage_seat_eject`, `sv_respawn_min`, `sv_respawn_max`, `sv_death_drop_items` (ours, off).
 - **Creatures:** `sv_creatures`, `sv_creature_spawn_interval`, `sv_parasites_per_sector`, `sv_parasite_eat_time`,
   `sv_creature_damage_scale` (ours), `sv_scavengers` (ours, off).
+- **Multiplayer (ours):** `sv_max_players` (server), `sv_port` (server, UDP), `cl_name` (client), `cl_interp` (client).
 - **Preferences:** `cl_flight_assist` (`H`), `cl_fixed_camera` (`K`), `cl_fov`, `cl_sensitivity`, `cl_marker_min_blocks`,
   and the Options windows' `cl_draw_targets`, `cl_view_bobbing`, `cl_show_hints`, `cl_gamma`, `cl_fullscreen`,
   `cl_resolution_width`, `cl_resolution_height`, `cl_vsync`, `cl_lighting`, `cl_ssao`, `cl_view_distance`, `cl_welcome`,
-  `cl_sound`, `cl_volume`, `cl_volume_effects`, `cl_volume_ui`, `cl_sound_voices`.
+  `cl_name`, `cl_interp`, `cl_sound`, `cl_volume`, `cl_volume_effects`, `cl_volume_ui`, `cl_sound_voices`.
 
 Settings for the inventory, item windows, chests, torches, beacons, cameras, ship contacts, hand weapons, drawing and
 sound. "Ours" marks a setting the original doesn't have, or a value that departs from it:
@@ -392,6 +449,10 @@ sound. "Ours" marks a setting the original doesn't have, or a value that departs
 | `cl_volume_effects` | 1 | Ours: world sound effects volume, 0 to 1 |
 | `cl_volume_ui` | 1 | Ours: UI sound volume, 0 to 1 |
 | `cl_sound_voices` | 32 | Ours: maximum simultaneous sound voices, 4 to 64 |
+| `sv_max_players` | 8 | Ours: maximum number of players allowed on the server at once, 1 to 32 (server-owned) |
+| `sv_port` | 25712 | Ours: UDP port the multiplayer server listens on, 1024 to 65535 (server-owned) |
+| `cl_name` | `Astronaut` | Ours: display name shown in multiplayer, up to 24 characters (per client) |
+| `cl_interp` | 0.1 | Ours: remote player interpolation delay in seconds, 0 to 0.5 (per client) |
 
 A setting read only when the world loads, such as `sv_inventory_slots`, says so when it is changed or reset.
 
@@ -407,11 +468,12 @@ cheats were used in it, and `differences` says so. `kit` adds the starting kit t
 health and power, and `health <n>` and `power <n>` set them.
 
 **Other commands.** `help` lists every command, and `help <command>` shows its usage. Among them: `pos` (position,
-velocity and mode), `items [filter]` (item ids and names), `clearinv` (empty the inventory), `fov`, `assist` and
-`fixedcam` (shortcuts for `cl_fov`, `cl_flight_assist` and `cl_fixed_camera`), `ships` (list the ships), `spawnship`
-(build and launch a demo ship nearby), `launch` (launch the aimed structure, or the nearest console's, as a ship),
-`clearships` (remove all floating ships), `save` (save the world now), `bind` (list or change key bindings) and
-`clear` (clear the console).
+velocity and mode), `status` (position, mode, ship count and multiplayer session status), `connect <addr[:port]>`,
+`disconnect`, `kick <name> [reason]`, `say <message>`, `items [filter]` (item ids and names), `clearinv` (empty the
+inventory), `fov`, `assist` and `fixedcam` (shortcuts for `cl_fov`, `cl_flight_assist` and `cl_fixed_camera`), `ships`
+(list the ships), `spawnship` (build and launch a demo ship nearby), `launch` (launch the aimed structure, or the
+nearest console's, as a ship), `clearships` (remove all floating ships), `save` (save the world now), `bind` (list or
+change key bindings) and `clear` (clear the console).
 
 **Your own presets.** Put any commands in a `.cfg` file in the config folder and run it with `exec <name>`; lines may end
 in `// comments`. A file called `autoexec.cfg` runs by itself each time a world starts, which is the place for rules you
