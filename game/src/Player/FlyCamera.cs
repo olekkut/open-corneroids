@@ -140,6 +140,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// </summary>
     void Die()
     {
+        UndoBob();
         _deathAt = GlobalPosition;
         if (_seat is not null) StandUp();
         StopActions();
@@ -177,6 +178,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         _hud.HideDeath();
         TeleportTo(spot);
         if ((_deathAt - spot).LengthSquared() > 1e-4f) LookAt(_deathAt, Vector3.Up);
+        _bob.ResetOnExternalTransform();
         _mode.OnRespawn();
         if (!_inputLocked) Input.MouseMode = Input.MouseModeEnum.Captured;
     }
@@ -385,7 +387,10 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         var look = _seatLookBehindCamera;
         ApplySeatExit(SeatExitTransition.OnShipDestroyed(CurrentSeatSession()), shipToBoard: null);
         if (look is { } seatLook)
+        {
             GlobalBasis = new Basis(seatLook.GetRotationQuaternion());
+            _bob.ResetOnExternalTransform();
+        }
     }
     /// <summary>Our own frame rate: <see cref="Engine.GetFramesPerSecond"/> averages whole seconds since startup, so
     /// right after a world loads it still reports the loading hitch ("FPS 1") for a while.</summary>
@@ -698,12 +703,14 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     {
         if (_riding is { } aboard && IsInstanceValid(aboard) && FixedCamera)
         {
+            UndoBob();
             var shipBasis = aboard.GlobalTransform.Basis.Orthonormalized();
             var localForward = -(shipBasis.Inverse() * GlobalTransform.Basis.Z);
             var euler = LevelRotation(localForward);
             float pitch = Mathf.Clamp(euler.X - relative.Y * MouseSensitivity, -1.55f, 1.55f);
             float yaw = euler.Y - relative.X * MouseSensitivity;
             GlobalTransform = new Transform3D(shipBasis * Basis.FromEuler(new Vector3(pitch, yaw, 0)), GlobalPosition);
+            _bob.ResetOnExternalTransform();
             return;
         }
         // Free turning, as in the original: yaw and pitch about the astronaut's own axes, with no fixed up and no stop
@@ -715,14 +722,17 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
 
     void LevelAstronautView()
     {
+        UndoBob();
         if (_riding is { } aboard && IsInstanceValid(aboard))
         {
             var shipBasis = aboard.GlobalTransform.Basis.Orthonormalized();
             var localForward = -(shipBasis.Inverse() * GlobalTransform.Basis.Z);
             GlobalTransform = new Transform3D(shipBasis * Basis.FromEuler(LevelRotation(localForward)), GlobalPosition);
+            _bob.ResetOnExternalTransform();
             return;
         }
         Rotation = LevelRotation(-GlobalTransform.Basis.Z);
+        _bob.ResetOnExternalTransform();
     }
 
     /// <summary>N: noclip, a cheat like the console's <c>noclip</c>, so it needs <c>sv_cheats 1</c>; turning noclip off
@@ -1054,6 +1064,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         Motor.Velocity = Motor.Drift = Vector3.Zero;
         _riding = null;
         UpdateSeatedControlsHint();
+        _bob.ResetOnExternalTransform();
         FollowShip();
         _hud.SetPiloting(true, ship.LinearVelocity, ConeBasis, FlightAssist && !seat.Component.GunsOnly, Dampeners);
         return true;
@@ -1109,6 +1120,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         // Facing the way the seat did, roll and all (unless FixedCamera levels to the ship's deck); from a camera block's
         // view, the seat's own look, which waited while the camera turned, as in the original.
         GlobalBasis = new Basis(look.GetRotationQuaternion());
+        _bob.ResetOnExternalTransform();
         Motor.Velocity = Motor.Drift = Vector3.Zero;
         if (FixedCamera) LevelAstronautView();
         RememberRide();
@@ -1295,25 +1307,23 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
 
     // ---- view bobbing (as in the original: the view shakes above 4 m/s, up to 0.02 rad at 8 m/s) ----
 
-    Vector2 _bob;
+    readonly ViewBobState _bob = new();
 
     /// <summary>Takes last frame's shake out of the view, so look and aim work on the steady view.</summary>
     void UndoBob()
     {
-        if (_bob == Vector2.Zero) return;
-        RotateObjectLocal(Vector3.Right, -_bob.Y);
-        RotateObjectLocal(Vector3.Up, -_bob.X);
-        _bob = Vector2.Zero;
+        if (!_bob.TryConsumeUndo(out var offset)) return;
+        RotateObjectLocal(Vector3.Right, -offset.Y);
+        RotateObjectLocal(Vector3.Up, -offset.X);
     }
 
     void ApplyBob(float speed)
     {
-        if (!Rules.Bool(Simulation.Settings.Cvars.ViewBobbing) || _inputLocked) return;
-        float amount = 0.02f * Math.Clamp((speed - 4) / 4, 0, 1);
-        if (amount <= 0) return;
-        _bob = new Vector2((float)(Random.Shared.NextDouble() * 2 - 1), (float)(Random.Shared.NextDouble() * 2 - 1)) * amount;
-        RotateObjectLocal(Vector3.Up, _bob.X);
-        RotateObjectLocal(Vector3.Right, _bob.Y);
+        var offset = _bob.Apply(speed, Rules.Bool(Simulation.Settings.Cvars.ViewBobbing), _inputLocked,
+            Random.Shared.NextDouble(), Random.Shared.NextDouble());
+        if (offset == System.Numerics.Vector2.Zero) return;
+        RotateObjectLocal(Vector3.Up, offset.X);
+        RotateObjectLocal(Vector3.Right, offset.Y);
     }
 
     /// <summary>Pitch and yaw (no roll) that look along <paramref name="forward"/>, as mouse look keeps them.</summary>
