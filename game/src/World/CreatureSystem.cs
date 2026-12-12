@@ -103,8 +103,8 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         var node = new Node3D { Name = creature.Kind.ToString() };
         var (mesh, material) = LookOf(creature.Kind);
         node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = material });
-        if (creature.Kind == CreatureKind.Scavenger)
-            node.AddChild(new OmniLight3D { LightColor = new Color(1, 0.15f, 0.1f), OmniRange = 5, Position = new Vector3(0, 0, -2), ShadowEnabled = false });
+        if (DynamicLightRules.HasDynamicLight(creature.Kind))
+            node.AddChild(Settings.Visuals.Light(new OmniLight3D { LightColor = new Color(1, 0.15f, 0.1f), OmniRange = 5, Position = new Vector3(0, 0, -2), ShadowEnabled = false }));
         AddChild(node);
         // Ours: a random phase per body, so neighbouring creatures don't wobble in step.
         _bodies.Add(new Body { Creature = creature, Node = node, Phase = (float)(Random.NextDouble() * Math.Tau) });
