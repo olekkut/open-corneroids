@@ -65,12 +65,13 @@ public static class Beacons
     public static int Pick(IReadOnlyList<Beacon> beacons, Vector3 from, float reach = Reach)
     {
         ArgumentNullException.ThrowIfNull(beacons);
+        if (!(reach >= 0) || !float.IsFinite(reach) || !IsFinite(from)) return -1;
         int best = -1;
         float bestSquared = reach * reach;
         for (int i = 0; i < beacons.Count; i++)
         {
             float d = Vector3.DistanceSquared(beacons[i].Position, from);
-            if (d > bestSquared || (best >= 0 && d == bestSquared)) continue;
+            if (!float.IsFinite(d) || d > bestSquared || (best >= 0 && d == bestSquared)) continue;
             best = i;
             bestSquared = d;
         }
