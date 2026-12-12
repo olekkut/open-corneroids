@@ -8,9 +8,9 @@ using Rules = OpenCorneroids.Simulation.Settings.Cvars;
 namespace OpenCorneroids.Game.Ui;
 
 /// <summary>
-/// The Options windows, as in the original: Gameplay, Graphics and Controls, plus Ours: Sounds (the original had no
-/// audio and its Network and Sounds buttons did nothing; Network is still left out). Every control reads and writes a
-/// console setting, so the console and the windows always agree; preferences are saved to config.cfg as they change.
+/// The Options windows, as in the original: Gameplay, Graphics and Controls, plus Ours: Network and Sounds (the
+/// original's Network and Sounds buttons did nothing and it had no audio). Every control reads and writes a console
+/// setting, so the console and the windows always agree; preferences are saved to config.cfg as they change.
 /// </summary>
 public static partial class OptionsMenu
 {
@@ -19,11 +19,13 @@ public static partial class OptionsMenu
     /// <summary>Opens "Options" over <paramref name="parent"/> (the main menu or the in-game pause menu).</summary>
     public static MenuOverlay Open(Node parent)
     {
-        var options = MenuOverlay.Create("Options", new Vector2(300, 260));
+        var options = MenuOverlay.Create("Options", new Vector2(300, 300));
         options.Body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
         options.AddButton("Gameplay", () => Gameplay(parent));
         options.AddButton("Graphics", () => Graphics(parent));
         options.AddButton("Controls", () => Controls(parent));
+        // Ours: the original's Options window had an inert Network button above Sounds.
+        options.AddButton("Network", () => Network(parent));
         // Ours: the original's Options window had an inert Sounds button and no audio.
         options.AddButton("Sounds", () => Sounds(parent));
         options.Body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 10) });
@@ -32,7 +34,7 @@ public static partial class OptionsMenu
         return options;
     }
 
-    /// <summary>Opens one page directly ("gameplay", "graphics", "controls" or "sounds").</summary>
+    /// <summary>Opens one page directly ("gameplay", "graphics", "controls", "network" or "sounds").</summary>
     public static void OpenPage(Node parent, string page)
     {
         switch (page)
@@ -40,6 +42,7 @@ public static partial class OptionsMenu
             case "gameplay": Gameplay(parent); break;
             case "graphics": Graphics(parent); break;
             case "controls": Controls(parent); break;
+            case "network": Network(parent); break;
             case "sounds": Sounds(parent); break;
         }
     }
@@ -238,6 +241,119 @@ public static partial class OptionsMenu
         buttons.AddChild(defaults);
         buttons.AddChild(back);
         page.Body.AddChild(buttons);
+        parent.AddChild(page);
+    }
+
+    // ---- Network (Ours: the original's Network button did nothing) ----
+
+    static void Network(Node parent)
+    {
+        var page = MenuOverlay.Create("Network", new Vector2(600, 330));
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 30);
+        grid.AddThemeConstantOverride("v_separation", 14);
+        page.Body.AddChild(grid);
+
+        var flush = new DeferredConfigFlush();
+        void FlushNetwork() => flush.Flush(GameSettings.FlushUserConfig);
+
+        var nameBox = ClassicWidgets.TextBox(Cvars.GetString(Rules.PlayerName), maxLength: Rules.PlayerName.MaxLength);
+        nameBox.CustomMinimumSize = new Vector2(342, 30);
+        nameBox.PlaceholderText = Rules.PlayerName.DefaultText;
+        void ApplyNameLive(string raw)
+        {
+            if (!Rules.PlayerName.TryParseString(raw, out var cleaned, out _)) return;
+            if (string.Equals(Cvars.GetString(Rules.PlayerName), cleaned, StringComparison.Ordinal)) return;
+            GameSettings.UpdateWithoutSaving(() => Cvars.SetString(Rules.PlayerName, cleaned));
+            flush.RecordLiveUpdate(valueChanged: true);
+        }
+        void CommitName(bool syncTextBox)
+        {
+            if (!GodotObject.IsInstanceValid(nameBox)) return;
+            ApplyNameLive(nameBox.Text);
+            if (syncTextBox) nameBox.Text = Cvars.GetString(Rules.PlayerName);
+        }
+        nameBox.TextChanged += ApplyNameLive;
+        nameBox.TextSubmitted += _ => { CommitName(syncTextBox: true); FlushNetwork(); };
+        nameBox.FocusExited += () => { CommitName(syncTextBox: true); FlushNetwork(); };
+        Row(grid, "Player name:", nameBox);
+
+        var portRow = new HBoxContainer();
+        portRow.AddThemeConstantOverride("separation", 12);
+        var portBox = ClassicWidgets.TextBox(Cvars.Int(Rules.Port).ToString(CultureInfo.InvariantCulture), maxLength: 5);
+        portBox.CustomMinimumSize = new Vector2(120, 30);
+        portBox.PlaceholderText = NetEndpointParser.DefaultPort.ToString(CultureInfo.InvariantCulture);
+        portBox.Editable = !Cvars.ServerRulesLocked;
+        void ApplyPortLive(string raw)
+        {
+            if (Cvars.ServerRulesLocked) return;
+            if (!NetEndpointParser.TryParseListenPort(raw, out int parsed, out _)) return;
+            if (Cvars.Int(Rules.Port) == parsed) return;
+            Cvars.TrySet(Rules.Port, parsed, out _);
+        }
+        void CommitPort(bool syncTextBox)
+        {
+            if (!GodotObject.IsInstanceValid(portBox)) return;
+            ApplyPortLive(portBox.Text);
+            if (syncTextBox) portBox.Text = Cvars.Int(Rules.Port).ToString(CultureInfo.InvariantCulture);
+        }
+        portBox.TextChanged += ApplyPortLive;
+        portBox.TextSubmitted += _ => CommitPort(syncTextBox: true);
+        portBox.FocusExited += () => CommitPort(syncTextBox: true);
+        var portHint = ClassicUi.Label(
+            FormattableString.Invariant($"({NetEndpointParser.MinListenPort}..{NetEndpointParser.MaxPort}, default {NetEndpointParser.DefaultPort})"),
+            14, new Color(1, 1, 1, 0.72f));
+        portHint.VerticalAlignment = VerticalAlignment.Center;
+        portRow.AddChild(portBox);
+        portRow.AddChild(portHint);
+        Row(grid, "Server port:", portRow);
+
+        var maxPlayers = ClassicSlider.Create(Rules.MaxPlayers.Min, Rules.MaxPlayers.Max, 1, Cvars.Int(Rules.MaxPlayers), 200,
+            v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture));
+        maxPlayers.ValueChanged += v =>
+        {
+            int rounded = Math.Clamp((int)Math.Round(v), (int)Rules.MaxPlayers.Min, (int)Rules.MaxPlayers.Max);
+            if (Cvars.ServerRulesLocked)
+            {
+                int current = Cvars.Int(Rules.MaxPlayers);
+                if (Math.Abs(maxPlayers.Value - current) > 1e-9) maxPlayers.Value = current;
+                return;
+            }
+            if (Cvars.Int(Rules.MaxPlayers) == rounded) return;
+            Cvars.TrySet(Rules.MaxPlayers, rounded, out _);
+        };
+        Row(grid, "Max players:", maxPlayers);
+
+        var interp = ClassicSlider.Create(Rules.Interp.Min, Rules.Interp.Max, 0.01, Cvars.Get(Rules.Interp), 200,
+            v => v.ToString("0.00", CultureInfo.InvariantCulture));
+        interp.ValueChanged += v =>
+        {
+            double rounded = Math.Clamp(Math.Round(v, 2, MidpointRounding.AwayFromZero), Rules.Interp.Min, Rules.Interp.Max);
+            if (Math.Abs(Cvars.Get(Rules.Interp) - rounded) <= 1e-9) return;
+            GameSettings.UpdateWithoutSaving(() => Cvars.Set(Rules.Interp, rounded));
+            flush.RecordLiveUpdate(valueChanged: true);
+        };
+        interp.ValueCommitted += FlushNetwork;
+        Row(grid, "Interpolation (s):", interp);
+
+        if (Cvars.ServerRulesLocked)
+        {
+            var note = ClassicUi.Label("Server port and max players are owned by the server while connected.", 14, new Color(1, 1, 1, 0.75f));
+            page.Body.AddChild(note);
+        }
+
+        page.Closed += () =>
+        {
+            CommitName(syncTextBox: false);
+            CommitPort(syncTextBox: false);
+            FlushNetwork();
+        };
+
+        var back = ClassicUi.Button("Back", new Vector2(160, 25), 16);
+        back.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        back.Pressed += page.Close;
+        page.Body.AddChild(new Control { SizeFlagsVertical = Control.SizeFlags.ExpandFill });
+        page.Body.AddChild(back);
         parent.AddChild(page);
     }
 

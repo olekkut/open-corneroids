@@ -32,14 +32,20 @@ public sealed partial class DebugConsole
         return Ok(output);
     }
 
+    static string DisplayValue(Cvar cvar, CvarStore cvars) =>
+        cvar.Kind == CvarKind.String ? $"\"{cvars.GetString(cvar)}\"" : cvar.Format(cvars.Get(cvar));
+
+    static string DisplayDefault(Cvar cvar) =>
+        cvar.Kind == CvarKind.String ? $"\"{cvar.DefaultText}\"" : cvar.Format(cvar.Default);
+
     static string Describe(Cvar cvar, CvarStore cvars)
     {
-        var tags = new List<string> { $"default {cvar.Format(cvar.Default)}", cvar.RangeText };
+        var tags = new List<string> { $"default {DisplayDefault(cvar)}", cvar.RangeText };
         if (cvar.Flags.HasFlag(CvarFlags.World)) tags.Add("world rule");
         if (cvar.Flags.HasFlag(CvarFlags.User)) tags.Add("preference");
         if (cvar.IsCheat) tags.Add("cheat");
         if (cvar.AppliesOnLoad) tags.Add("on load");
-        return $"{cvar.Name} = {cvar.Format(cvars.Get(cvar))}  ({string.Join(", ", tags)})";
+        return $"{cvar.Name} = {DisplayValue(cvar, cvars)}  ({string.Join(", ", tags)})";
     }
 
     static string OnLoadNote(Cvar cvar) => cvar.AppliesOnLoad ? " (takes effect when the world is loaded again)" : "";
@@ -54,7 +60,7 @@ public sealed partial class DebugConsole
         cvars.ResetAll(scope);
         var lines = new List<string> { done };
         foreach (var cvar in onLoad)
-            lines.Add($"{cvar.Name} = {cvar.Format(cvars.Get(cvar))} (default){OnLoadNote(cvar)}");
+            lines.Add($"{cvar.Name} = {DisplayValue(cvar, cvars)} (default){OnLoadNote(cvar)}");
         return lines;
     }
 
@@ -62,14 +68,15 @@ public sealed partial class DebugConsole
     {
         if (args.Count == 0)
             return Ok([Describe(cvar, cvars), $"  {cvar.Description}"]);
-        if (args[0].Equals("default", StringComparison.OrdinalIgnoreCase) || args[0].Equals("reset", StringComparison.OrdinalIgnoreCase))
+        if (args.Count == 1 && (args[0].Equals("default", StringComparison.OrdinalIgnoreCase) || args[0].Equals("reset", StringComparison.OrdinalIgnoreCase)))
         {
-            cvars.Reset(cvar);
-            return Ok($"{cvar.Name} = {cvar.Format(cvars.Get(cvar))} (default){OnLoadNote(cvar)}");
+            if (!cvars.TryReset(cvar, out var resetError))
+                return Error(resetError!);
+            return Ok($"{cvar.Name} = {DisplayValue(cvar, cvars)} (default){OnLoadNote(cvar)}");
         }
         if (!cvars.TrySet(cvar, string.Join(' ', args), out var error))
             return Error(error!);
-        return Ok($"{cvar.Name} = {cvar.Format(cvars.Get(cvar))}{OnLoadNote(cvar)}");
+        return Ok($"{cvar.Name} = {DisplayValue(cvar, cvars)}{OnLoadNote(cvar)}");
     }
 
     static CommandOutcome RunFind(List<string> args, IDebugConsoleHost host)
@@ -83,7 +90,7 @@ public sealed partial class DebugConsole
         if (matches.Count == 0) return Ok($"No settings matching '{text}'.");
         var lines = new List<string> { $"Settings matching '{text}' ({matches.Count}):" };
         foreach (var c in matches)
-            lines.Add($"  {c.Name} = {c.Format(cvars.Get(c))}  - {c.Description}");
+            lines.Add($"  {c.Name} = {DisplayValue(c, cvars)}  - {c.Description}");
         return Ok(lines);
     }
 
@@ -95,7 +102,7 @@ public sealed partial class DebugConsole
         if (list.Count == 0) return Ok($"No settings start with '{prefix}'.");
         var lines = new List<string>(list.Count + 1) { $"{list.Count} settings{(prefix.Length > 0 ? $" starting with '{prefix}'" : "")}:" };
         foreach (var c in list)
-            lines.Add($"  {c.Name,-32} {c.Format(cvars.Get(c)),-8}{(cvars.IsDefault(c) ? "" : $" (default {c.Format(c.Default)})")}");
+            lines.Add($"  {c.Name,-32} {DisplayValue(c, cvars),-8}{(cvars.IsDefault(c) ? "" : $" (default {DisplayDefault(c)})")}");
         return Ok(lines);
     }
 
@@ -107,7 +114,7 @@ public sealed partial class DebugConsole
             return Ok(cvars.CheatsUsed ? "Every setting is at its default (cheats were used in this world)." : "Every setting is at its default: the original preset.");
         var lines = new List<string> { $"{changed.Count} setting(s) differ from the defaults:" };
         foreach (var c in changed)
-            lines.Add($"  {c.Name} = {c.Format(cvars.Get(c))}  (default {c.Format(c.Default)})");
+            lines.Add($"  {c.Name} = {DisplayValue(c, cvars)}  (default {DisplayDefault(c)})");
         if (cvars.CheatsUsed) lines.Add("Cheats were used in this world.");
         return Ok(lines);
     }
@@ -128,10 +135,17 @@ public sealed partial class DebugConsole
         switch (args[0].ToLowerInvariant())
         {
             case "rules":
+                if (cvars.ServerRulesLocked) return Error(CvarStore.ServerRulesLockedError);
                 return Ok(ResetScope(cvars, CvarFlags.World, "World rules (sv_) reset to the original game's."));
             case "prefs" or "preferences":
                 return Ok(ResetScope(cvars, CvarFlags.User, "Preferences (cl_) reset to defaults."));
             case "all":
+                if (cvars.ServerRulesLocked)
+                {
+                    var lines = ResetScope(cvars, CvarFlags.User, "Preferences (cl_) reset to defaults.");
+                    lines.Add(CvarStore.ServerRulesLockedError);
+                    return new(lines, IsError: true);
+                }
                 return Ok(ResetScope(cvars, CvarFlags.None, "Every setting reset to its default."));
         }
         if (cvars.Find(args[0]) is not { } cvar) return Error($"Unknown setting '{args[0]}'.");

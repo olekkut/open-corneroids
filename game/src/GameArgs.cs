@@ -32,7 +32,7 @@ public sealed class GameArgs
     /// <summary>A window to open once the world has loaded ("inventory", "crafting", "console", "power", "help", or "debug"), so screenshots can show it.</summary>
     public string? Open { get; private set; }
 
-    /// <summary>A main-menu page to open at start ("choose", "create", "options", "gameplay", "graphics", "controls", "sounds"), for screenshots.</summary>
+    /// <summary>A main-menu page to open at start ("choose", "create", "options", "gameplay", "graphics", "controls", "network", "sounds"), for screenshots.</summary>
     public string? Menu { get; private set; }
 
     /// <summary>Debug console commands executed once the world has loaded (<c>--console="mode creative;speed 3;tp 64 80 100"</c>).</summary>
@@ -141,6 +141,24 @@ public sealed class GameArgs
     /// <summary>As <see cref="Frames"/>, but after this many seconds of game time (the clock <c>--hold</c> counts in),
     /// so the moment does not depend on the machine's frame rate. Wins over <see cref="Frames"/>.</summary>
     public float? Seconds { get; private set; }
+
+    /// <summary>Ours: start a listen server when launching a world (<c>--host</c> or <c>--host=&lt;port&gt;</c>).</summary>
+    public bool Host { get; private set; }
+
+    /// <summary>Ours: optional UDP listen port override from <c>--host=&lt;port&gt;</c> (defaults to <c>sv_port</c>, 25712).</summary>
+    public int? HostPort { get; private set; }
+
+    /// <summary>Ours: remote server address from <c>--connect=&lt;addr[:port]&gt;</c>.</summary>
+    public string? ConnectHost { get; private set; }
+
+    /// <summary>Ours: remote server UDP port from <c>--connect=&lt;addr[:port]&gt;</c> (defaults to 25712).</summary>
+    public int ConnectPort { get; private set; } = NetEndpointParser.DefaultPort;
+
+    /// <summary>Ours: multiplayer player name override from <c>--name=&lt;player&gt;</c>.</summary>
+    public string? PlayerName { get; private set; }
+
+    /// <summary>Ours: run as a headless dedicated multiplayer server (<c>--server</c>).</summary>
+    public bool DedicatedServer { get; private set; }
 
     public static GameArgs Parse(IEnumerable<string> args)
     {
@@ -267,6 +285,41 @@ public sealed class GameArgs
                 case "--seed":
                     if (InvariantParsing.TryParseInt(value, out var seed)) parsed.Seed = seed;
                     else Godot.GD.PushWarning($"--seed: '{value}' is not a whole number");
+                    break;
+                case "--host":
+                    if (value.Length == 0)
+                    {
+                        parsed.Host = true;
+                        parsed.HostPort = null;
+                    }
+                    else if (NetEndpointParser.TryParseListenPort(value, out var hostPort, out var hostPortError))
+                    {
+                        parsed.Host = true;
+                        parsed.HostPort = hostPort;
+                    }
+                    else Godot.GD.PushWarning($"--host: {hostPortError}");
+                    break;
+                case "--connect":
+                    if (NetEndpointParser.TryParse(value, NetEndpointParser.DefaultPort, out var connectHost, out var connectPort, out var connectError))
+                    {
+                        parsed.ConnectHost = connectHost;
+                        parsed.ConnectPort = connectPort;
+                    }
+                    else Godot.GD.PushWarning($"--connect: {connectError}");
+                    break;
+                case "--name":
+                    if (Simulation.Settings.Cvars.PlayerName.TryParseString(value, out var playerName, out var nameError))
+                        parsed.PlayerName = playerName;
+                    else Godot.GD.PushWarning($"--name: {nameError}");
+                    break;
+                case "--server":
+                    parsed.DedicatedServer = true;
+                    if (value.Length > 0)
+                    {
+                        if (NetEndpointParser.TryParseListenPort(value, out var serverPort, out var serverPortError))
+                            parsed.HostPort = serverPort;
+                        else Godot.GD.PushWarning($"--server: {serverPortError}");
+                    }
                     break;
             }
         }

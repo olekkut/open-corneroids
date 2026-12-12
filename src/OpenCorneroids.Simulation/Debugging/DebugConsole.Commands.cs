@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 using OpenCorneroids.Simulation.Settings;
 
@@ -55,7 +56,8 @@ public sealed partial class DebugConsole
         if (args[0].Equals("reset", StringComparison.OrdinalIgnoreCase) ||
             args[0].Equals("default", StringComparison.OrdinalIgnoreCase))
         {
-            cvars.Reset(setting);
+            if (!cvars.TryReset(setting, out var resetError))
+                return Error(resetError!);
             return Ok($"Speed multiplier reset to {SpeedText(cvars)}.");
         }
 
@@ -129,6 +131,22 @@ public sealed partial class DebugConsole
             FormattableString.Invariant($"Position: ({p.X:0.##}, {p.Y:0.##}, {p.Z:0.##})  Speed: {v.Length():0.##} m/s ({host.Cvars.Float(Cvars.PlayerSpeedScale):0.##}x)"),
             FormattableString.Invariant($"Mode: {mode}  Noclip: {noclip}  FlightAssist: {assist}  Ships: {host.Ships.Count}")
         ]);
+    }
+
+    static CommandOutcome RunStatus(List<string> args, IDebugConsoleHost host)
+    {
+        var baseOutcome = RunPos(args, host);
+        var netStatus = host.NetworkStatus();
+        if (string.IsNullOrWhiteSpace(netStatus))
+            return baseOutcome;
+
+        var lines = new List<string>(baseOutcome.Lines);
+        foreach (var raw in netStatus.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.Length > 0) lines.Add(line);
+        }
+        return Ok(lines);
     }
 
     static CommandOutcome RunNoclip(List<string> args, IDebugConsoleHost host) =>
@@ -415,6 +433,56 @@ public sealed partial class DebugConsole
         int removed = host.ClearShips();
         return Ok(removed == 0 ? "No ships in the world." : $"Removed {removed} ship(s).");
     }
+
+    static CommandOutcome RunConnect(List<string> args, IDebugConsoleHost host)
+    {
+        if (args.Count == 0)
+            return Error("Usage: connect <addr[:port]>");
+
+        int defaultPort = host.Cvars.Find(Cvars.Port.Name) is not null
+            ? host.Cvars.Int(Cvars.Port)
+            : NetEndpointParser.DefaultPort;
+        if (!NetEndpointParser.TryParse(string.Join(' ', args), defaultPort, out var addr, out var port, out var parseError))
+            return Error($"connect: {parseError}");
+
+        var message = host.Connect(NetEndpointParser.Format(addr, port));
+        return new([message], IsError: IsHostError(message));
+    }
+
+    static CommandOutcome RunDisconnect(List<string> _, IDebugConsoleHost host)
+    {
+        var message = host.Disconnect();
+        return new([message], IsError: IsHostError(message));
+    }
+
+    static CommandOutcome RunKick(List<string> args, IDebugConsoleHost host)
+    {
+        if (args.Count == 0)
+            return Error("Usage: kick <name> [reason]");
+
+        string target = args[0];
+        string? reason = args.Count > 1 ? string.Join(' ', args.Skip(1)) : null;
+        var message = host.Kick(target, reason);
+        return new([message], IsError: IsHostError(message));
+    }
+
+    static CommandOutcome RunSay(List<string> args, IDebugConsoleHost host)
+    {
+        if (args.Count == 0)
+            return Error("Usage: say <message>");
+
+        string text = string.Join(' ', args);
+        if (string.IsNullOrWhiteSpace(text))
+            return Error("Usage: say <message>");
+
+        var message = host.Say(text);
+        return new([message], IsError: IsHostError(message));
+    }
+
+    static bool IsHostError(string message) =>
+        message.StartsWith("Error", StringComparison.OrdinalIgnoreCase) ||
+        message.StartsWith("Could not", StringComparison.OrdinalIgnoreCase) ||
+        message.StartsWith("Failed", StringComparison.OrdinalIgnoreCase);
 
     static CommandOutcome RunSave(List<string> _, IDebugConsoleHost host)
     {

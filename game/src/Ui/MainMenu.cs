@@ -72,8 +72,8 @@ public partial class MainMenu : Control
             case "choose": ChooseWorld(); break;
             case "create": ChooseWorld(); CreateWorld(); break;
             case "options": OptionsMenu.Open(this); break;
-            case "gameplay" or "graphics" or "controls" or "sounds": OptionsMenu.Open(this); OptionsMenu.OpenPage(this, page); break;
-            default: GD.PushWarning($"--menu: unknown page '{page}' (choose, create, options, gameplay, graphics, controls, sounds)"); break;
+            case "gameplay" or "graphics" or "controls" or "network" or "sounds": OptionsMenu.Open(this); OptionsMenu.OpenPage(this, page); break;
+            default: GD.PushWarning($"--menu: unknown page '{page}' (choose, create, options, gameplay, graphics, controls, network, sounds)"); break;
         }
     }
 

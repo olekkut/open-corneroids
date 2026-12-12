@@ -82,6 +82,21 @@ public interface IDebugConsoleHost
     /// <summary>Ours: builds a <c>stress</c> scene (a huge ship, a gun battery, a swarm, a field of multi-blocks) for
     /// measuring performance; returns what was built, with its block, object and creature counts.</summary>
     string Stress(StressRequest request) => "Stress tests need a running world.";
+
+    /// <summary>Ours: connects to a multiplayer server at <paramref name="endpoint"/> (<c>addr[:port]</c>).</summary>
+    string Connect(string endpoint) => "Multiplayer connection is not available in this context.";
+
+    /// <summary>Ours: disconnects from the current multiplayer session.</summary>
+    string Disconnect() => "Not connected to a multiplayer session.";
+
+    /// <summary>Ours: returns multiplayer status lines for <c>status</c>, or null when offline.</summary>
+    string? NetworkStatus() => null;
+
+    /// <summary>Ours: kicks <paramref name="target"/> from a hosted multiplayer server with an optional reason.</summary>
+    string Kick(string target, string? reason) => "Only the server host can kick players.";
+
+    /// <summary>Ours: sends a chat message in multiplayer.</summary>
+    string Say(string message) => "Chat is only available in multiplayer.";
 }
 
 /// <summary>
@@ -122,7 +137,8 @@ public sealed partial class DebugConsole
         new("mode", "mode [creative|survival|toggle]", "Switch between Creative and Survival mode (or toggle).", "gamemode", "gm", "creative", "survival"),
         new("speed", "speed [0.1..50|reset]", "Show or set the astronaut speed multiplier, sv_player_speed_scale (cheat).", "flyspeed", "movespeed"),
         new("tp", "tp <x> <y> <z> | tp spawn | tp center | tp aim [m] | tp ship [name|#]", "Teleport to coordinates (supports ~ relative offsets), spawn, center, just short of the aimed block, or a ship (cheat).", "teleport"),
-        new("pos", "pos", "Show current position, velocity, mode, speed, noclip, and ship count.", "where", "coords", "status"),
+        new("pos", "pos", "Show current position, velocity, mode, speed, noclip, and ship count.", "where", "coords"),
+        new("status", "status", "Show current position, mode, ship count, and multiplayer status when connected."),
         new("noclip", "noclip [on|off]", "Toggle or set flying through solid blocks (cheat).", "nc"),
         new("god", "god [on|off]", "Toggle or set unlimited suit health and power in survival (cheat).", "invincible"),
         new("give", "give <id|name> [count]", "Give items by ID or name, e.g. give 51 1, give minigun, give 10:64 (cheat).", "item"),
@@ -146,6 +162,10 @@ public sealed partial class DebugConsole
         new("launch", "launch", "Launch the aimed structure (or nearest world console) as a ship."),
         new("clearships", "clearships", "Remove all floating ships from the world."),
         new("stress", StressTest.Usage, "Ours: build a big scene to measure with the F3 readout: a launched hull of about n blocks with fittings, a gun platform, n creatures, or n multi-blocks (cheat)."),
+        new("connect", "connect <addr[:port]>", "Ours: connect to a multiplayer server (default port from sv_port, 25712)."),
+        new("disconnect", "disconnect", "Ours: disconnect from the current multiplayer session."),
+        new("kick", "kick <name> [reason]", "Ours: kick a player from a hosted multiplayer server."),
+        new("say", "say <message>", "Ours: send a chat message in multiplayer."),
         new("save", "save", "Save the world immediately."),
         new("clear", "clear", "Clear the debug console output log.", "cls"),
     ];
@@ -200,7 +220,8 @@ public sealed partial class DebugConsole
         Register(RunMode, "mode", "gamemode", "gm");
         Register(RunSpeed, "speed", "flyspeed", "movespeed");
         RegisterCheat(RunTeleport, "tp", "teleport");
-        Register(RunPos, "pos", "where", "coords", "status");
+        Register(RunPos, "pos", "where", "coords");
+        Register(RunStatus, "status");
         RegisterCheat(RunNoclip, "noclip", "nc");
         Register(RunFov, "fov");
         Register(RunAssist, "assist");
@@ -220,7 +241,7 @@ public sealed partial class DebugConsole
         RegisterCheat(RunHealth, "health", "hp");
         RegisterCheat(RunPower, "power");
 
-        // Ships, import/export, stress and save
+        // Ships, import/export, stress, multiplayer and save
         Register(RunShips, "ships");
         RegisterCheat(RunStress, "stress");
         Register(RunSpawnShip, "spawnship", "demoship");
@@ -228,6 +249,10 @@ public sealed partial class DebugConsole
         Register(RunExportShip, "exportship", "sbsexport", "export");
         Register(RunLaunch, "launch");
         Register(RunClearShips, "clearships");
+        Register(RunConnect, "connect");
+        Register(RunDisconnect, "disconnect");
+        Register(RunKick, "kick");
+        Register(RunSay, "say");
         Register(RunSave, "save");
 
         return table;

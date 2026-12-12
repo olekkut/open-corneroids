@@ -365,6 +365,20 @@ public static class Cvars
     public static readonly Cvar SoundVoices = new("cl_sound_voices", CvarKind.Int, 32, U,
         "Ours: maximum simultaneous sound voices (Sounds: Max voices).", 4, 64);
 
+    // ---- multiplayer (Ours: server-authoritative networking settings) ----
+
+    public static readonly Cvar MaxPlayers = new("sv_max_players", CvarKind.Int, 8, W,
+        "Ours: maximum number of players allowed on the server at once (Network: Max players).", 1, 32);
+
+    public static readonly Cvar Port = new("sv_port", CvarKind.Int, 25712, W,
+        "Ours: UDP port the multiplayer server listens on (Network: Server port).", 1024, 65535);
+
+    public static readonly Cvar PlayerName = new("cl_name", "Astronaut", U,
+        "Ours: display name shown to other players in multiplayer (Network: Player name).", maxLength: 24);
+
+    public static readonly Cvar Interp = new("cl_interp", CvarKind.Float, 0.1, U,
+        "Ours: remote entity interpolation delay, seconds (Network: Interpolation).", 0, 0.5);
+
     /// <summary>Every setting, in the order <c>cvarlist</c> shows them.</summary>
     public static readonly IReadOnlyList<Cvar> All =
     [
@@ -388,5 +402,6 @@ public static class Cvars
         Fullscreen, ResolutionWidth, ResolutionHeight, VSync, Lighting, Ssao, ViewDistance, Welcome, RemeshPerFrame, BatchObjects,
         TorchDrawDistance, TorchLightLimit, BeaconMarkers,
         Sound, Volume, VolumeEffects, VolumeUi, SoundVoices,
+        MaxPlayers, Port, PlayerName, Interp,
     ];
 }
