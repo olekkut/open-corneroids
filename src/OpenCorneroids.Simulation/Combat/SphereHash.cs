@@ -77,8 +77,12 @@ public sealed class SphereHash
         var reach = new Vector3(radius + Margin + RelativeMargin * MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z))));
         var lo = CellOf(center - reach);
         var hi = CellOf(center + reach);
-        long cells = (long)(hi.X - lo.X + 1) * (hi.Y - lo.Y + 1) * (hi.Z - lo.Z + 1);
-        if (cells > MaxCellsPerSphere)
+        long dx = (long)hi.X - lo.X + 1;
+        long dy = (long)hi.Y - lo.Y + 1;
+        long dz = (long)hi.Z - lo.Z + 1;
+        if (dx <= 0 || dy <= 0 || dz <= 0 ||
+            dx > MaxCellsPerSphere || dy > MaxCellsPerSphere || dz > MaxCellsPerSphere ||
+            dx * dy * dz > MaxCellsPerSphere)
         {
             _oversize.Add(index);
             return index;
