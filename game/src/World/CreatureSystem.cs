@@ -5,6 +5,7 @@ using OpenCorneroids.Content.Vfs;
 using OpenCorneroids.Content.Xnb;
 using OpenCorneroids.Game.Player;
 using OpenCorneroids.Simulation.Creatures;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 using Num = System.Numerics;
 using Rules = OpenCorneroids.Simulation.Settings.Cvars;
@@ -38,8 +39,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
     Specks _specks = null!;
     IContentSource? _content;
     readonly List<Body> _bodies = new();
-    readonly Dictionary<BlockGrid, int> _ids = new();
-    readonly List<BlockGrid?> _byId = new();
+    readonly GridIdTable<BlockGrid> _gridIds = new();
     readonly Dictionary<CreatureKind, (Mesh? Mesh, Material Material)> _looks = new();
     readonly HashSet<ushort> _food = new();
     double _sinceSpawn;
@@ -73,17 +73,11 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
     public Num.Vector3? Player => _player.Targetable ? _player.BodyCenter.ToNumerics() : null;
     public bool PlayerPiloting => _player.PilotShip is not null;
 
-    int IdOf(BlockGrid grid)
-    {
-        if (_ids.TryGetValue(grid, out var id)) return id;
-        id = _byId.Count;
-        _byId.Add(grid);
-        _ids[grid] = id;
-        return id;
-    }
+    bool IsGridLive(BlockGrid grid) => IsInstanceValid(grid) && _grids.Contains(grid);
 
-    BlockGrid? GridOf(int id) =>
-        id >= 0 && id < _byId.Count && _byId[id] is { } g && IsInstanceValid(g) && _grids.Contains(g) ? g : null;
+    int IdOf(BlockGrid grid) => _gridIds.GetOrAdd(grid);
+
+    BlockGrid? GridOf(int id) => _gridIds.GetLive(id, IsGridLive);
 
     public bool GridExists(int grid) => GridOf(grid) is not null;
     public bool IsSolid(int grid, Int3 cell) => GridOf(grid)?.IsSolid(cell.ToGodot()) ?? false;
@@ -194,6 +188,9 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         double dt = Math.Min(delta, 0.1);
         var eye = _player.BodyCenter;
 
+        if (_gridIds.Count > _grids.Ships.Count + 1)
+            _gridIds.Prune(IsGridLive);
+
         if (enabled && (_sinceSpawn += dt) >= cvars.Get(Rules.CreatureSpawnInterval))
         {
             _sinceSpawn = 0;
@@ -229,6 +226,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         int n = _bodies.Count;
         foreach (var body in _bodies) body.Node.QueueFree();
         _bodies.Clear();
+        _gridIds.Prune(IsGridLive);
         _hitFrame = ulong.MaxValue;
         return n;
     }
@@ -240,6 +238,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
     /// </summary>
     void SpawnCycle()
     {
+        _gridIds.Prune(IsGridLive);
         if (Player is not { } playerNum) return;
         var player = playerNum.ToGodot();
         var cvars = Settings.GameSettings.Cvars;
