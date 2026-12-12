@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.Ui;
 
@@ -61,15 +62,22 @@ public partial class ItemSlot : PanelContainer
         return slot;
     }
 
-    /// <summary>Shows an item, or clears the slot when <paramref name="item"/> is null. Stack count sits in the
-    /// top-left corner, as in the original.</summary>
+    /// <summary>Shows an item (or a <c>"?"</c> placeholder when a preserved unknown stack has <paramref name="count"/> &gt; 0),
+    /// or clears the slot when empty. Stack count sits in the top-left corner, as in the original.</summary>
     public void Show(ItemDef? item, int count, ItemIcons icons, string? countText = null)
     {
         var icon = item is null ? null : icons.Of(item);
+        var display = ItemSlotDisplay.Format(
+            itemBadge: item is null ? null : ItemIcons.Badge(item),
+            hasItem: item is not null,
+            hasIcon: icon is not null,
+            count: count,
+            placeholder: Placeholder,
+            countOverride: countText);
         _icon.Texture = icon;
-        _badge.Text = item is null ? Placeholder : icon is null ? ItemIcons.Badge(item) : "";
-        _badge.Modulate = new Color(1, 1, 1, item is null ? 0.55f : 1f);
-        _count.Text = countText ?? (item is not null && count >= 1 ? count.ToString() : "");
+        _badge.Text = display.Badge;
+        _badge.Modulate = new Color(1, 1, 1, display.BadgeAlpha);
+        _count.Text = display.Count;
         TooltipText = item?.Name ?? "";
     }
 

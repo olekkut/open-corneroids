@@ -391,7 +391,8 @@ public sealed class SurvivalMode : PlayMode
         for (int i = 0; i < Inventory.HotbarSize; i++)
         {
             var stack = _inventory.Slots[i];
-            slots.Add(stack is not null && _itemset.ItemsById.TryGetValue(stack.ItemId, out var item) ? (item, stack.Quantity) : (null, 0));
+            var item = stack is not null && _itemset.ItemsById.TryGetValue(stack.ItemId, out var def) ? def : null;
+            slots.Add((item, stack?.Quantity ?? 0));
         }
         var selected = InHand;
         var caption = _selected < 0 || selected is null ? "" : NameOf(selected.ItemId);
