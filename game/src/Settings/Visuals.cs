@@ -54,7 +54,11 @@ public static class Visuals
     /// <summary>Re-applies a changed setting to everything in <paramref name="tree"/>.</summary>
     public static void Changed(SceneTree tree, Simulation.Settings.Cvar cvar, Godot.Environment? environment)
     {
-        if (cvar == Rules.Lighting) tree.CallGroup(LightGroup, Node3D.MethodName.SetVisible, LightingOn);
+        if (cvar == Rules.Lighting)
+        {
+            tree.CallGroup(LightGroup, Node3D.MethodName.SetVisible, LightingOn);
+            World.BlockGrid.LightingChanged();
+        }
         else if (cvar == Rules.ViewDistance) tree.CallGroup(ChunkGroup, GeometryInstance3D.MethodName.SetVisibilityRangeEnd, DrawDistance);
         else if ((cvar == Rules.Ssao || cvar == Rules.Gamma) && environment is not null) Apply(environment);
     }

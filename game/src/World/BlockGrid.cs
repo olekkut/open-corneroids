@@ -52,6 +52,10 @@ public abstract partial class BlockGrid : Node3D
     readonly HashSet<Vector3I> _fullCells = new();
     /// <summary>Grid cells drawn with their unpowered textures (<see cref="SetInactive"/>).</summary>
     readonly HashSet<Vector3I> _inactive = new();
+    /// <summary>Grid cells and multi-block object ids currently on an unpowered network (whether or not they have
+    /// distinct unpowered textures), used to turn off block-mounted lights.</summary>
+    readonly HashSet<Vector3I> _unpoweredCells = new();
+    readonly HashSet<int> _unpoweredObjects = new();
     /// <summary>Grid cells holding a powered block (<see cref="BlockPalette.IsPowered"/>), kept up to date by every
     /// edit so power networks never scan the whole grid.</summary>
     readonly HashSet<Vector3I> _powered = new();
@@ -373,6 +377,11 @@ public abstract partial class BlockGrid : Node3D
     /// </summary>
     public void SetInactive(IReadOnlySet<Vector3I> cells, IReadOnlySet<WorldObject> objects)
     {
+        _unpoweredCells.Clear();
+        _unpoweredCells.UnionWith(cells);
+        _unpoweredObjects.Clear();
+        foreach (var obj in objects) _unpoweredObjects.Add(obj.Id);
+
         var wanted = new HashSet<Vector3I>();
         foreach (var p in cells)
             if (_palette.HasInactive(Get(p))) wanted.Add(p);
@@ -393,6 +402,23 @@ public abstract partial class BlockGrid : Node3D
             if (obj.Node is { } node) node.Mesh = BuildObjectMesh(obj.Block, obj.Shape, obj.Origin, obj.Orientation, active);
             else _objectsDirty.Mark(SlotOf(obj.Origin));
         }
+
+        UpdateLightVisibility();
+    }
+
+    /// <summary>Re-applies <c>cl_lighting</c> and per-block power state to every live grid's block lights.</summary>
+    public static void LightingChanged()
+    {
+        foreach (var grid in Live) grid.UpdateLightVisibility();
+    }
+
+    void UpdateLightVisibility()
+    {
+        bool lightingOn = Settings.Visuals.LightingOn;
+        foreach (var (cell, light) in _lights)
+            light.Visible = BlockLightRules.IsLightVisible(lightingOn, blockActive: !_unpoweredCells.Contains(cell));
+        foreach (var (id, light) in _objectLights)
+            light.Visible = BlockLightRules.IsLightVisible(lightingOn, blockActive: !_unpoweredObjects.Contains(id));
     }
 
     /// <summary>The object whose model covers <paramref name="p"/>, if any.</summary>
@@ -587,7 +613,8 @@ public abstract partial class BlockGrid : Node3D
         else Batch(obj);
         if (item.Get<LightComponent>() is { } light && _objectLights.Count < MaxLights)
         {
-            var omni = PointLights.Make(light.Light.Color, light.Light.Radius);
+            var omni = PointLights.MakeBlockLight(light.Light.Color, light.Light.Radius,
+                BlockLightRules.IsLightVisible(Settings.Visuals.LightingOn, blockActive: true));
             omni.Name = $"ObjectLight_{id}";
             _objectLights[id] = omni;
             AddChild(omni);
@@ -620,6 +647,7 @@ public abstract partial class BlockGrid : Node3D
         foreach (var p in obj.FullCells) _fullCells.Remove(p);
         RebuildFacesAgainst(obj.FullCells);
         if (_objectLights.Remove(obj.Id, out var light)) NodeLifetime.FreeSafely(light);
+        _unpoweredObjects.Remove(obj.Id);
         if (obj.Node is { } node) NodeLifetime.FreeSafely(node);
         else Unbatch(obj);
         ObjectChanged(obj, added: false);
@@ -1034,6 +1062,7 @@ public abstract partial class BlockGrid : Node3D
     {
         foreach (var light in _lights.Values) NodeLifetime.FreeSafely(light);
         _lights.Clear();
+        _unpoweredCells.Clear();
         _powered.Clear();
         _guns.Clear();
         foreach (var (cell, block) in Blocks())
@@ -1119,6 +1148,7 @@ public abstract partial class BlockGrid : Node3D
         Live.Add(this);
         LiveQueues.Add(_dirty);
         SetBatching(BatchingWanted);
+        UpdateLightVisibility();
     }
 
     public override void _ExitTree()
@@ -1212,9 +1242,11 @@ public abstract partial class BlockGrid : Node3D
     void UpdateLight(Vector3I p, ushort block)
     {
         if (_lights.Remove(p, out var old)) NodeLifetime.FreeSafely(old);
+        _unpoweredCells.Remove(p);
         if (block == BlockPalette.Air || _lights.Count >= MaxLights) return;
         if (_palette.Item(block).Get<LightComponent>() is not { } light) return;
-        var omni = PointLights.Make(light.Light.Color, light.Light.Radius);
+        var omni = PointLights.MakeBlockLight(light.Light.Color, light.Light.Radius,
+            BlockLightRules.IsLightVisible(Settings.Visuals.LightingOn, blockActive: true));
         omni.Position = new Vector3(p.X + 0.5f, p.Y + 0.5f, p.Z + 0.5f);
         _lights[p] = omni;
         AddChild(omni);

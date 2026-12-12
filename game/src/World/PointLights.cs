@@ -22,6 +22,15 @@ public static class PointLights
     public static OmniLight3D Make(Rgb8 color, float radius) =>
         Settings.Visuals.Light(Set(new OmniLight3D(), color, radius));
 
+    /// <summary>A block-owned light whose visibility is driven by both <c>cl_lighting</c> and block power state
+    /// (<see cref="BlockGrid.LightingChanged"/>), rather than blindly turned on by <see cref="Settings.Visuals.LightGroup"/>.</summary>
+    public static OmniLight3D MakeBlockLight(Rgb8 color, float radius, bool visible)
+    {
+        var light = Set(new OmniLight3D(), color, radius);
+        light.Visible = visible;
+        return light;
+    }
+
     /// <summary>Gives <paramref name="light"/> the itemset colour and radius.</summary>
     public static OmniLight3D Set(OmniLight3D light, Rgb8 color, float radius)
     {
