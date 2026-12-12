@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
 using OpenCorneroids.Simulation.Persistence;
+using OpenCorneroids.Simulation.Persistence.Nbt;
 using OpenCorneroids.Simulation.Shapes;
 using static OpenCorneroids.Simulation.Tests.Persistence.SaveFixtures;
 
@@ -557,6 +558,78 @@ public class WorldSaveFormatTests
                 : Container(ValidJson, garbage);
             var error = Record.Exception(() => FromBytes(bytes));
             Assert.True(error is WorldSaveException, $"case {i}: {error?.GetType().Name ?? "no exception"}");
+        }
+    }
+
+    [Fact]
+    public void ImportedWrlAndSbsSnapshots_EitherRejectedAtImportOrSaveCleanly()
+    {
+        // 1. A 200-block .sbs structure imports as size 256 and must save/reload cleanly in .ocworld.
+        var root = new NbtCompound();
+        root.SetInt("Version", 1);
+        root.Add(new NbtList("Size", NbtTagType.Int) { 200, 1, 1 });
+        var palette = new NbtList("Palette", NbtTagType.Compound);
+        var hull = new NbtCompound();
+        hull.SetString("Name", "default:steel_hull");
+        palette.Add(hull);
+        root.Add(palette);
+        root.SetIntArray("Blocks", new int[200]);
+
+        using (var sbsMs = new MemoryStream())
+        {
+            NbtWriter.WriteRootToGzip(sbsMs, root);
+            sbsMs.Position = 0;
+            var sbsShip = SpaceboxStructureBridge.Import(sbsMs);
+            Assert.Equal(256, sbsShip.Size);
+
+            var saved = ToBytes(SmallWorld() with { Ships = [sbsShip] });
+            var reloaded = FromBytes(saved);
+            Assert.Equal(256, Assert.Single(reloaded.Ships).Size);
+        }
+
+        // 2. A .wrl entity spanning 200 blocks imports as size 256 and must save/reload cleanly in .ocworld.
+        using (var wrl256 = new CorneroidsWrlFixtureBuilder())
+        {
+            wrl256.WithWorldInfo();
+            wrl256.WithEntity(1, 0L, 0L, 0L);
+            wrl256.WithSingleBlockSector(1, 0, 0, 0, 0, 0, 0, blockId: 11, orientationByte: 0);
+            wrl256.WithSingleBlockSector(1, 12, 0, 0, 7, 0, 0, blockId: 11, orientationByte: 0);
+
+            var wrlSnapshot = CorneroidsWrlReader.ReadFromConnection(wrl256.Connection);
+            Assert.Equal(256, Assert.Single(wrlSnapshot.Ships).Size);
+
+            var saved = ToBytes(wrlSnapshot);
+            var reloaded = FromBytes(saved);
+            Assert.Equal(256, Assert.Single(reloaded.Ships).Size);
+        }
+
+        // 3. A .wrl world exceeding MaxShips must be rejected at import time with WorldSaveException
+        //    rather than loading and failing later on Save.
+        using (var wrlTooMany = new CorneroidsWrlFixtureBuilder())
+        {
+            wrlTooMany.WithWorldInfo();
+            for (int i = 1; i <= WorldSaveFormat.MaxShips + 1; i++)
+            {
+                wrlTooMany.WithEntity(i, i * 262144L * 32, 0L, 0L);
+                wrlTooMany.WithSingleBlockSector(i, 0, 0, 0, 0, 0, 0, blockId: 11, orientationByte: 0);
+            }
+
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadFromConnection(wrlTooMany.Connection));
+        }
+
+        // 4. A .wrl world exceeding MaxTotalShipCells must also be rejected at import time cleanly.
+        using (var wrlTooManyCells = new CorneroidsWrlFixtureBuilder())
+        {
+            wrlTooManyCells.WithWorldInfo();
+            // Three 512-sized entities exceed MaxTotalShipCells (2 * 512^3); check must reject before allocating the 3rd.
+            for (int i = 1; i <= 3; i++)
+            {
+                wrlTooManyCells.WithEntity(i, i * 262144L * 1024, 0L, 0L);
+                wrlTooManyCells.WithSingleBlockSector(i, 0, 0, 0, 0, 0, 0, blockId: 11, orientationByte: 0);
+                wrlTooManyCells.WithSingleBlockSector(i, 31, 0, 0, 0, 0, 0, blockId: 11, orientationByte: 0);
+            }
+
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadFromConnection(wrlTooManyCells.Connection));
         }
     }
 }

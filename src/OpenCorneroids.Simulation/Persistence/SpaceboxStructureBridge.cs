@@ -13,7 +13,7 @@ namespace OpenCorneroids.Simulation.Persistence;
 /// </summary>
 public static class SpaceboxStructureBridge
 {
-    private const int MaxDimension = 512;
+    private const int MaxDimension = WorldSaveFormat.MaxShipSize;
     private const int MinDimension = 1;
 
     private static readonly Dictionary<string, int> KnownBlockNameToId = new(StringComparer.OrdinalIgnoreCase)

@@ -426,6 +426,9 @@ public static class CorneroidsWrlReader
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
+                    if (entityRecords.Count >= WorldSaveFormat.MaxShips)
+                        throw new WorldSaveException($"World contains more than {WorldSaveFormat.MaxShips} entities, exceeding the save limit.");
+
                     int id = reader.GetInt32(0);
                     bool loaded = reader.GetInt32(1) != 0;
                     long ex = reader.GetInt64(2);
@@ -443,6 +446,7 @@ public static class CorneroidsWrlReader
             }
 
             bool hasBlocksectors = TableExists(connection, "blocksectors");
+            long totalShipCells = 0;
 
             foreach (var (entityId, _, epos, erot) in entityRecords)
             {
@@ -539,14 +543,19 @@ public static class CorneroidsWrlReader
                     }
                 }
 
-                int dimX = rawVoxels.Count > 0 ? maxX - minX + 1 : 1;
-                int dimY = rawVoxels.Count > 0 ? maxY - minY + 1 : 1;
-                int dimZ = rawVoxels.Count > 0 ? maxZ - minZ + 1 : 1;
-                int maxDim = Math.Max(dimX, Math.Max(dimY, dimZ));
+                long dimX = rawVoxels.Count > 0 ? (long)maxX - minX + 1 : 1;
+                long dimY = rawVoxels.Count > 0 ? (long)maxY - minY + 1 : 1;
+                long dimZ = rawVoxels.Count > 0 ? (long)maxZ - minZ + 1 : 1;
+                long maxDim = Math.Max(dimX, Math.Max(dimY, dimZ));
 
                 int size = 16;
-                while (size < maxDim && size < 512)
+                while (size < maxDim && size < WorldSaveFormat.MaxShipSize)
                     size *= 2;
+
+                long shipCells = (long)size * size * size;
+                if (totalShipCells + shipCells > WorldSaveFormat.MaxTotalShipCells)
+                    throw new WorldSaveException($"World entities require more than {WorldSaveFormat.MaxTotalShipCells} total cells, exceeding the save limit.");
+                totalShipCells += shipCells;
 
                 var shift = new Int3(minX, minY, minZ);
                 var adjustedPos = epos + Vector3.Transform(new Vector3(minX, minY, minZ), erot);

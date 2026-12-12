@@ -96,13 +96,13 @@ public static class WorldSaveFormat
     public const int MaxBeaconMessage = 256;
     /// <summary>Most <see cref="WorldSnapshot.Ships"/> one world may hold; tunable.</summary>
     public const int MaxShips = 64;
-    /// <summary>Largest accepted ship grid edge; tunable.</summary>
-    public const int MaxShipSize = 128;
+    /// <summary>Largest accepted ship grid edge; aligned with structure and legacy-world importers. Tunable.</summary>
+    public const int MaxShipSize = 512;
     /// <summary>
-    /// Cap on the cells of all ships together (eight 128³ grids), checked before any ship grid is allocated, so a
+    /// Cap on the cells of all ships together (two 512³ grids), checked before any ship grid is allocated, so a
     /// hostile file can't declare dozens of big ships in a few bytes and cost gigabytes. Tunable.
     /// </summary>
-    public const long MaxTotalShipCells = 8L * 128 * 128 * 128;
+    public const long MaxTotalShipCells = 2L * MaxShipSize * MaxShipSize * MaxShipSize;
     /// <summary>How far a saved ship rotation's length may be from 1; float rounding of a normalised quaternion stays
     /// far below it.</summary>
     public const float RotationTolerance = 1e-3f;
