@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Numerics;
 using OpenCorneroids.Simulation.Persistence.Nbt;
@@ -1114,7 +1115,7 @@ public static class SpaceboxStructureBridge
 
         // Check for "default:block_X"
         if (localName.StartsWith("block_", StringComparison.OrdinalIgnoreCase) &&
-            int.TryParse(localName[6..], out int parsedId))
+            int.TryParse(localName[6..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedId))
         {
             return parsedId;
         }

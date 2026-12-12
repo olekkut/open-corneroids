@@ -866,6 +866,48 @@ public class SpaceboxStructureBridgeSecurityTests
         Assert.True(outMs.Length > 0);
     }
 
+    [Fact]
+    public void Import_NegativeBlockIdPaletteEntry_DoesNotEmitNegativeBlockId()
+    {
+        var palette = new NbtList("Palette", NbtTagType.Compound);
+        static NbtCompound Entry(string name)
+        {
+            var c = new NbtCompound();
+            c.SetString("Name", name);
+            return c;
+        }
+        palette.Add(Entry("default:air"));
+        palette.Add(Entry("default:block_-5"));
+        palette.Add(Entry("default:block_+7"));
+        palette.Add(Entry("default:block_ 9"));
+        palette.Add(Entry("default:block_42"));
+
+        var root = new NbtCompound();
+        root.SetInt("Version", 1);
+        root.SetString("Name", "NegativeBlockIdShip");
+        root.SetString("Author", "TestArchitect");
+        root.Add(new NbtList("Size", NbtTagType.Int) { 4, 1, 1 });
+        root.Add(palette);
+        root.SetIntArray("Blocks", [1, 2, 3, 4]);
+        root.SetByteArray("Orientations", [0, 0, 0, 0]);
+
+        using var ms = CompressRoot(root);
+        var ship = SpaceboxStructureBridge.Import(ms);
+
+        Assert.Equal(WorldSnapshot.AirBlockId, ship.Palette[0]);
+        Assert.All(ship.Palette.Skip(1), id => Assert.True(id >= 0, $"Unexpected negative block ID {id} in ship palette."));
+        Assert.DoesNotContain(-5, ship.Palette);
+        Assert.DoesNotContain(7, ship.Palette);
+        Assert.DoesNotContain(9, ship.Palette);
+        Assert.Contains(42, ship.Palette);
+
+        // Must serialize cleanly via WorldSaveFormat.Write without rejecting negative palette IDs
+        var world = SaveFixtures.SmallWorld() with { Ships = [ship] };
+        using var outMs = new MemoryStream();
+        WorldSaveFormat.Write(outMs, world);
+        Assert.True(outMs.Length > 0);
+    }
+
     // =========================================================================
     // Helper Methods
     // =========================================================================
