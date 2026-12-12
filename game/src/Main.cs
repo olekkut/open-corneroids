@@ -30,7 +30,7 @@ public partial class Main : Node
     /// <summary>The timed screenshot or save is done; quitting may take another frame, which must not do it again.</summary>
     bool _timedDone;
     bool _hooksApplied;
-    bool _leavingWorld;
+    readonly ScreenTransitionState _transitions = new();
     ulong _measureStartMs;
     /// <summary>Parsed itemsets by entry, for matching a save's fingerprint; Def is null when the itemset does not parse.</summary>
     readonly Dictionary<ItemsetEntry, (ItemsetDef? Def, DiagnosticBag Diagnostics)> _parsed = new();
@@ -60,7 +60,7 @@ public partial class Main : Node
             if (WorldSaves.FindFile(name) is { } file)
             {
                 if (immediateQuit) world = LoadWorld(file);
-                else _ = LoadWorldAsync(file);
+                else StartGuardedLoad(gen => LoadWorldAsync(file, gen));
             }
             else ShowMenu($"There is no saved world called '{name}'.");
         }
@@ -72,7 +72,7 @@ public partial class Main : Node
                 var worldName = _args.NewWorld is { Length: > 0 } n ? n : WorldSaves.NextDefaultName();
                 var settings = new NewWorldSettings(entry, packs, worldName, _args.Seed ?? WorldSaves.DefaultSeed, _args.Creative);
                 if (immediateQuit) world = StartNewWorld(settings);
-                else _ = StartNewWorldAsync(settings);
+                else StartGuardedLoad(gen => StartNewWorldAsync(settings, gen));
             }
             else
             {
@@ -108,16 +108,46 @@ public partial class Main : Node
     public override void _Notification(int what)
     {
         if (what != NotificationWMCloseRequest) return;
-        if (_screen is WorldView world && world.Save() is { } error)
+        switch (_transitions.RequestClose())
         {
-            AskInWorld(world, "Could not save", $"{error}\n\nQuit anyway? Everything since the last successful save is lost.",
-                "Quit without saving", "Keep playing", Quit);
-            return;
+            case CloseRequestAction.Ignore:
+                return;
+            case CloseRequestAction.QuitImmediately:
+                Quit();
+                return;
+            case CloseRequestAction.SaveWorldThenQuit:
+                if (_screen is WorldView world && GodotObject.IsInstanceValid(world))
+                {
+                    string? error;
+                    try
+                    {
+                        error = world.Save();
+                    }
+                    catch (Exception ex)
+                    {
+                        error = ex.Message;
+                    }
+                    if (error is not null)
+                    {
+                        AskInWorld(world, "Could not save", $"{error}\n\nQuit anyway? Everything since the last successful save is lost.",
+                            "Quit without saving", "Keep playing",
+                            onOk: () =>
+                            {
+                                _transitions.ConfirmClose();
+                                Quit();
+                            },
+                            onCancel: () => _transitions.CancelCloseConfirm());
+                        return;
+                    }
+                }
+                _transitions.ConfirmClose();
+                Quit();
+                return;
         }
-        Quit();
 
         void Quit()
         {
+            if (!IsAliveAndInTree()) return;
             GetTree().AutoAcceptQuit = true;
             GetTree().Quit();
         }
@@ -128,6 +158,7 @@ public partial class Main : Node
 
     public override void _ExitTree()
     {
+        _transitions.MarkExited();
         NodeLifetime.FreeSafely(_loadingWorld);
         _loadingWorld = null;
         base._ExitTree();
@@ -194,63 +225,106 @@ public partial class Main : Node
         return _library.FindItemset(choice, out problem);
     }
 
-    async Task<WorldView?> StartNewWorldAsync(NewWorldSettings settings)
+    bool IsAliveAndInTree() => GodotObject.IsInstanceValid(this) && IsInsideTree();
+
+    bool CanContinueLoad(int generation, LoadingScreen? loading = null) =>
+        IsAliveAndInTree() && _transitions.IsLoadActive(generation) && (loading is null || GodotObject.IsInstanceValid(loading));
+
+    void DiscardLoadingWorld(WorldView? world)
+    {
+        if (world is not null && ReferenceEquals(_loadingWorld, world)) _loadingWorld = null;
+        NodeLifetime.FreeSafely(world);
+    }
+
+    void StartGuardedLoad(Func<int, Task> work)
+    {
+        if (!_transitions.TryBeginLoad(out int generation)) return;
+        _ = RunGuardedLoadAsync(generation, work);
+    }
+
+    async Task RunGuardedLoadAsync(int generation, Func<int, Task> work)
+    {
+        try
+        {
+            await work(generation);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"World load failed: {ex}");
+            var pending = _loadingWorld;
+            _loadingWorld = null;
+            NodeLifetime.FreeSafely(pending);
+            if (IsAliveAndInTree() && _transitions.EndLoadToMenu(generation))
+                ShowMenu($"Could not load world: {ex.Message}");
+        }
+    }
+
+    async Task<WorldView?> StartNewWorldAsync(NewWorldSettings settings, int generation)
     {
         var loading = new LoadingScreen();
         loading.Setup(settings.Name);
         Swap(loading);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!CanContinueLoad(generation, loading)) return null;
 
         await loading.SetStep("Loading itemset & texture packs...", 0.15);
+        if (!CanContinueLoad(generation, loading)) return null;
 
         var info = new WorldInfo(settings.Name, settings.Seed, settings.Creative, settings.TexturePacks.Select(p => p.Id).ToList(),
             WorldSaves.PathFor(settings.Name));
 
         var loaded = await Task.Run(() => _library.Load(settings.Itemset, settings.TexturePacks));
+        if (!CanContinueLoad(generation, loading)) return null;
         foreach (var d in loaded.Diagnostics.AtLeast(Severity.Warning)) GD.PushWarning(d.ToString());
         if (loaded.Itemset is null || loaded.BlockAtlas is null)
         {
-            ShowMenu($"Could not load {settings.Itemset.Header.Name}: " +
-                     string.Join("; ", loaded.Diagnostics.AtLeast(Severity.Error).Take(3)));
+            if (_transitions.EndLoadToMenu(generation))
+                ShowMenu($"Could not load {settings.Itemset.Header.Name}: " +
+                         string.Join("; ", loaded.Diagnostics.AtLeast(Severity.Error).Take(3)));
             return null;
         }
 
         await loading.SetStep("Initializing voxel world...", 0.35, completedNotice: "Itemset & textures loaded");
+        if (!CanContinueLoad(generation, loading)) return null;
 
         var world = new WorldView { Mapping = _args.TextureMapping };
         _loadingWorld = world;
-        world.ExitRequested += () => LeaveWorld(world);
+        world.ExitRequested += () => _ = LeaveWorldAsync(world);
 
         bool ok = await world.SetupAsync(loaded, info, saved: null, async (step, frac, detail, completed) =>
         {
+            if (!CanContinueLoad(generation, loading)) return;
             await loading.SetStep(step, frac, detail, completed);
         });
 
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        if (!CanContinueLoad(generation, loading))
         {
-            _loadingWorld = null;
-            NodeLifetime.FreeSafely(world);
+            DiscardLoadingWorld(world);
             return null;
         }
 
         if (!ok)
         {
-            _loadingWorld = null;
-            NodeLifetime.FreeSafely(world);
-            ShowMenu($"{settings.Itemset.Header.Name} has no placeable single-cell blocks with textures.");
+            DiscardLoadingWorld(world);
+            if (_transitions.EndLoadToMenu(generation))
+                ShowMenu($"{settings.Itemset.Header.Name} has no placeable single-cell blocks with textures.");
             return null;
         }
 
         await loading.SetStep("Finalizing world...", 0.98, completedNotice: "Asteroids generated");
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        if (!CanContinueLoad(generation, loading) || !GodotObject.IsInstanceValid(world))
         {
-            _loadingWorld = null;
-            NodeLifetime.FreeSafely(world);
+            DiscardLoadingWorld(world);
             return null;
         }
 
         // Into the scene first, as a loaded world is: the hooks move and turn the player, which needs the tree.
         _loadingWorld = null;
+        if (!_transitions.CompleteLoadToWorld(generation))
+        {
+            NodeLifetime.FreeSafely(world);
+            return null;
+        }
         Swap(world);
         if (_args.Showcase) world.Showcase();
         if (_args.DemoShip) world.DemoShip();
@@ -342,47 +416,76 @@ public partial class Main : Node
         }
 
         var world = new WorldView { Mapping = _args.TextureMapping };
-        world.ExitRequested += () => LeaveWorld(world);
+        world.ExitRequested += () => _ = LeaveWorldAsync(world);
         Swap(world);
         if (!world.Setup(loaded, info, saved))
         {
             ShowMenu($"{entry.Header.Name} has no placeable single-cell blocks with textures.");
             return null;
         }
+        _transitions.EnterWorldDirectly();
         return world;
     }
 
     /// <summary>Save and exit (the Game menu): save, then the menu. If saving fails the world stays until the player decides.</summary>
-    async void LeaveWorld(WorldView world)
+    async Task LeaveWorldAsync(WorldView world)
     {
-        if (_leavingWorld) return;
-        _leavingWorld = true;
+        if (!IsAliveAndInTree() || !GodotObject.IsInstanceValid(world) || _screen != world) return;
+        if (!_transitions.TryBeginLeave()) return;
 
-        world.Player.InputLocked = true;
-        world.Flash("Saving world...", warning: false, seconds: 5);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-
-        string? error = null;
         try
         {
-            error = world.Save();
+            world.Player.InputLocked = true;
+            world.Flash("Saving world...", warning: false, seconds: 5);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            if (!IsAliveAndInTree() || !GodotObject.IsInstanceValid(world) || _screen != world || _transitions.Phase != ScreenPhase.Leaving)
+            {
+                _transitions.CompleteLeaveToMenu();
+                return;
+            }
+
+            string? error = null;
+            try
+            {
+                error = world.Save();
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+
+            if (error is null)
+            {
+                _transitions.CompleteLeaveToMenu();
+                ShowMenu(null);
+                return;
+            }
+
+            world.Player.InputLocked = false;
+            AskInWorld(world, "Could not save", $"{error}\n\nLeave to the menu anyway? Everything since the last successful save is lost.",
+                "Leave without saving", "Keep playing",
+                onOk: () =>
+                {
+                    if (!IsAliveAndInTree()) return;
+                    _transitions.CompleteLeaveToMenu();
+                    ShowMenu($"'{world.Info.Name}' was not saved: {error}");
+                },
+                onCancel: () => _transitions.FailLeaveBackToWorld());
         }
         catch (Exception ex)
         {
-            error = ex.Message;
+            GD.PushError($"Failed while leaving world: {ex}");
+            if (IsAliveAndInTree() && GodotObject.IsInstanceValid(world) && _screen == world)
+            {
+                world.Player.InputLocked = false;
+                _transitions.FailLeaveBackToWorld();
+            }
+            else
+            {
+                _transitions.CompleteLeaveToMenu();
+            }
         }
-
-        if (error is null)
-        {
-            ShowMenu(null);
-            _leavingWorld = false;
-            return;
-        }
-
-        _leavingWorld = false;
-        world.Player.InputLocked = false;
-        AskInWorld(world, "Could not save", $"{error}\n\nLeave to the menu anyway? Everything since the last successful save is lost.",
-            "Leave without saving", "Keep playing", () => ShowMenu($"'{world.Info.Name}' was not saved: {error}"));
     }
 
     /// <summary>
@@ -391,28 +494,33 @@ public partial class Main : Node
     /// </summary>
     void AskInWorld(WorldView world, string title, string text, string okText, string cancelText, Action onOk, Action? onCancel = null)
     {
+        if (!IsAliveAndInTree() || !IsInstanceValid(world)) return;
         world.ProcessMode = ProcessModeEnum.Disabled;
         Input.MouseMode = Input.MouseModeEnum.Visible;
         Dialogs.Show(this, title, text, onOk, okText, cancelText, () =>
         {
-            if (!IsInstanceValid(world)) return;
-            world.ProcessMode = ProcessModeEnum.Inherit;
-            // The F3 frame timer would otherwise count the whole pause as one frame.
-            PerfMonitor.Timers.SkipFrame();
+            if (IsInstanceValid(world))
+            {
+                world.ProcessMode = ProcessModeEnum.Inherit;
+                // The F3 frame timer would otherwise count the whole pause as one frame.
+                PerfMonitor.Timers.SkipFrame();
+            }
             onCancel?.Invoke();
         });
     }
 
     // ---- loading ----
 
-    async Task<WorldView?> LoadWorldAsync(string path)
+    async Task<WorldView?> LoadWorldAsync(string path, int generation)
     {
         var loading = new LoadingScreen();
         loading.Setup(Path.GetFileNameWithoutExtension(path));
         Swap(loading);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!CanContinueLoad(generation, loading)) return null;
 
         await loading.SetStep("Reading world save...", 0.10);
+        if (!CanContinueLoad(generation, loading)) return null;
 
         WorldSnapshot saved;
         try
@@ -421,25 +529,31 @@ public partial class Main : Node
         }
         catch (Exception e) when (e is WorldSaveException or IOException or UnauthorizedAccessException)
         {
-            ShowMenu($"Could not load {Path.GetFileName(path)}: {e.Message}");
+            if (!CanContinueLoad(generation, loading)) return null;
+            if (_transitions.EndLoadToMenu(generation))
+                ShowMenu($"Could not load {Path.GetFileName(path)}: {e.Message}");
             return null;
         }
+        if (!CanContinueLoad(generation, loading)) return null;
 
         await loading.SetStep("Resolving itemset compatibility...", 0.20, completedNotice: $"World save loaded: {saved.Name}");
+        if (!CanContinueLoad(generation, loading)) return null;
 
         var match = ResolveItemset(saved);
         if (match.Entry is not { } entry || match.Check.Status == BindingStatus.DifferentItemset)
         {
-            ShowMenu(match.Check.Message);
+            if (_transitions.EndLoadToMenu(generation))
+                ShowMenu(match.Check.Message);
             return null;
         }
         var check = match.Check;
 
         if (AskBeforeLoading(saved, entry, match) is not { } ask)
-            return await OpenSavedAsync(saved, path, entry, check, acceptedCells: 0, acceptedItems: 0, loading);
+            return await OpenSavedAsync(saved, path, entry, check, acceptedCells: 0, acceptedItems: 0, loading, generation);
+        if (!_transitions.EndLoadToMenu(generation)) return null;
         var menu = ShowMenu(null);
         menu.Confirm(ask.Title, ask.Text,
-            () => _ = OpenSavedAsync(saved, path, entry, check, ask.Cells, ask.Items, null), okText: "Load anyway");
+            () => StartGuardedLoad(nextGen => OpenSavedAsync(saved, path, entry, check, ask.Cells, ask.Items, null, nextGen)), okText: "Load anyway");
         return null;
     }
 
@@ -531,7 +645,7 @@ public partial class Main : Node
         return new LoadQuestion(title, string.Join("\n\n", question), cells, items);
     }
 
-    async Task<WorldView?> OpenSavedAsync(WorldSnapshot saved, string path, ItemsetEntry entry, BindingResult check, int acceptedCells, long acceptedItems, LoadingScreen? loading)
+    async Task<WorldView?> OpenSavedAsync(WorldSnapshot saved, string path, ItemsetEntry entry, BindingResult check, int acceptedCells, long acceptedItems, LoadingScreen? loading, int generation)
     {
         if (loading is null)
         {
@@ -539,9 +653,11 @@ public partial class Main : Node
             loading.Setup(saved.Name);
             Swap(loading);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!CanContinueLoad(generation, loading)) return null;
         }
 
         await loading.SetStep("Finding texture packs...", 0.25, completedNotice: $"Itemset '{entry.Header.Name}' matched");
+        if (!CanContinueLoad(generation, loading)) return null;
 
         var packs = new List<PackInfo>();
         foreach (var id in saved.TexturePacks)
@@ -556,51 +672,59 @@ public partial class Main : Node
         var info = new WorldInfo(saved.Name, saved.Seed, saved.Creative, saved.TexturePacks, savePath);
 
         await loading.SetStep("Loading textures and content...", 0.32);
+        if (!CanContinueLoad(generation, loading)) return null;
 
         var loaded = await Task.Run(() => _library.Load(entry, packs));
+        if (!CanContinueLoad(generation, loading)) return null;
         foreach (var d in loaded.Diagnostics.AtLeast(Severity.Warning)) GD.PushWarning(d.ToString());
         if (loaded.Itemset is null || loaded.BlockAtlas is null)
         {
-            ShowMenu($"Could not load {entry.Header.Name}: " +
-                     string.Join("; ", loaded.Diagnostics.AtLeast(Severity.Error).Take(3)));
+            if (_transitions.EndLoadToMenu(generation))
+                ShowMenu($"Could not load {entry.Header.Name}: " +
+                         string.Join("; ", loaded.Diagnostics.AtLeast(Severity.Error).Take(3)));
             return null;
         }
 
         await loading.SetStep("Creating world...", 0.38, completedNotice: "Textures & materials loaded");
+        if (!CanContinueLoad(generation, loading)) return null;
 
         var world = new WorldView { Mapping = _args.TextureMapping };
         _loadingWorld = world;
-        world.ExitRequested += () => LeaveWorld(world);
+        world.ExitRequested += () => _ = LeaveWorldAsync(world);
 
         bool ok = await world.SetupAsync(loaded, info, saved, async (step, frac, detail, completed) =>
         {
+            if (!CanContinueLoad(generation, loading)) return;
             await loading.SetStep(step, frac, detail, completed);
         });
 
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        if (!CanContinueLoad(generation, loading))
         {
-            _loadingWorld = null;
-            NodeLifetime.FreeSafely(world);
+            DiscardLoadingWorld(world);
             return null;
         }
 
         if (!ok)
         {
-            _loadingWorld = null;
-            NodeLifetime.FreeSafely(world);
-            ShowMenu($"{entry.Header.Name} has no placeable single-cell blocks with textures.");
+            DiscardLoadingWorld(world);
+            if (_transitions.EndLoadToMenu(generation))
+                ShowMenu($"{entry.Header.Name} has no placeable single-cell blocks with textures.");
             return null;
         }
 
         await loading.SetStep("Entering world...", 0.98, completedNotice: "World rebuilt");
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        if (!CanContinueLoad(generation, loading) || !GodotObject.IsInstanceValid(world))
         {
-            _loadingWorld = null;
-            NodeLifetime.FreeSafely(world);
+            DiscardLoadingWorld(world);
             return null;
         }
 
         _loadingWorld = null;
+        if (!_transitions.CompleteLoadToWorld(generation))
+        {
+            NodeLifetime.FreeSafely(world);
+            return null;
+        }
         Swap(world);
         GD.Print($"Loaded world '{saved.Name}' from {path} ({check.Status}): {check.Message}");
 
@@ -759,11 +883,12 @@ public partial class Main : Node
     /// (and the console) and not only on screen.</param>
     MainMenu ShowMenu(string? error)
     {
+        _transitions.EnterMenuDirectly();
         if (error is not null) GD.PushWarning(error);
         Input.MouseMode = Input.MouseModeEnum.Visible;
         var menu = new MainMenu();
-        menu.NewWorldRequested += settings => _ = StartNewWorldAsync(settings);
-        menu.LoadRequested += path => _ = LoadWorldAsync(path);
+        menu.NewWorldRequested += settings => StartGuardedLoad(gen => StartNewWorldAsync(settings, gen));
+        menu.LoadRequested += path => StartGuardedLoad(gen => LoadWorldAsync(path, gen));
         Swap(menu);
         menu.Setup(_library, _roots, error);
         return menu;
