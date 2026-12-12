@@ -213,7 +213,7 @@ public partial class MenuOverlay : Control
 
     public override void _Input(InputEvent @event)
     {
-        if (!IsVisibleInTree() || @event is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
+        if (!IsVisibleInTree() || @event is not InputEventKey { Pressed: true, Echo: false } key || !GameInput.IsEscape(key)) return;
         // Only the topmost overlay answers.
         var parent = GetParent();
         if (parent is not null && parent.GetChildren().OfType<MenuOverlay>().LastOrDefault(o => o.Visible) != this) return;

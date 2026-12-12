@@ -594,7 +594,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         if (_dead)
         {
             // Dead: only the Respawn button (or Esc for the menu) does anything.
-            if (@event is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape }) MenuRequested?.Invoke();
+            if (@event is InputEventKey { Pressed: true, Echo: false } deadKey && GameInput.IsEscape(deadKey)) MenuRequested?.Invoke();
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -666,7 +666,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
                 }
                 break;
             case InputEventKey { Pressed: true, Echo: false } key:
-                if (key.PhysicalKeycode == Key.Escape)
+                if (GameInput.IsEscape(key))
                 {
                     StopActions();
                     MenuRequested?.Invoke();
@@ -804,7 +804,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
                 _primaryHeld = fire.Pressed;
                 break;
             case InputEventKey { Pressed: true, Echo: false } key:
-                if (key.PhysicalKeycode == Key.Escape || key.IsAction(GameInput.Interact))
+                if (GameInput.IsEscape(key) || key.IsAction(GameInput.Interact))
                     StandUp();
                 else if (key.IsAction(GameInput.FlightAssist))
                     ToggleFlightAssist();
@@ -836,7 +836,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     {
         if (_windows?.IsListeningForKey == true || _beaconDialog is not null) return;
         if (@event is InputEventKey { Pressed: true, Echo: false } key &&
-            (key.PhysicalKeycode == Key.Escape || key.IsAction(GameInput.Inventory) || key.IsAction(GameInput.Edit) || key.IsAction(GameInput.Help)
+            (GameInput.IsEscape(key) || key.IsAction(GameInput.Inventory) || key.IsAction(GameInput.Edit) || key.IsAction(GameInput.Help)
              || (key.IsAction(GameInput.Interact) && _windows?.IsContainerOpen == true)))
         {
             _windows!.Close();

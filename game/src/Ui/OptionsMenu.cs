@@ -264,9 +264,9 @@ public static partial class OptionsMenu
         {
             if (@event is not InputEventKey { Pressed: true, Echo: false } key) return;
             GetViewport().SetInputAsHandled();
-            var code = key.PhysicalKeycode != Key.None ? key.PhysicalKeycode : key.Keycode;
+            Key? code = GameInput.IsEscape(key) ? null : GameInput.PreferredBindKey(key);
             QueueFree();
-            Caught?.Invoke(code == Key.Escape ? null : code);
+            Caught?.Invoke(code);
         }
     }
 }

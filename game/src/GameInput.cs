@@ -231,6 +231,14 @@ public static class GameInput
     public static IEnumerable<string> BindLines() =>
         Bindings.Where(b => KeyOf(b) != DefaultKeyOf(b)).Select(b => $"bind \"{KeyName(KeyOf(b))}\" \"{b.Name}\"");
 
+    /// <summary>True when <paramref name="key"/> is logical or physical Escape (supports Linux <c>caps:swapescape</c>).</summary>
+    public static bool IsEscape(InputEventKey key) =>
+        InputKeyRules.IsEscapeKey((long)key.Keycode, (long)key.PhysicalKeycode, (long)Key.Escape);
+
+    /// <summary>Prefers the physical keycode over the logical keycode for layout-independent key binding.</summary>
+    public static Key PreferredBindKey(InputEventKey key) =>
+        (Key)InputKeyRules.PreferredBindKey((long)key.PhysicalKeycode, (long)key.Keycode, (long)Key.None);
+
     /// <summary>Readable key name stored for console colour-group bindings (e.g. "W", "R", "Space", "Up").</summary>
     public static string ConsoleKeyName(Key key) => key == Key.None ? "" : OS.GetKeycodeString(key).Trim();
 
@@ -247,7 +255,7 @@ public static class GameInput
         if (realInputAllowed)
         {
             var code = OS.FindKeycodeFromString(keyName);
-            if (code != Key.None && (Input.IsPhysicalKeyPressed(code) || Input.IsKeyPressed(code)))
+            if (code != Key.None && Input.IsPhysicalKeyPressed(code))
                 return true;
         }
 

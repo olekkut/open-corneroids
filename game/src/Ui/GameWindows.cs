@@ -506,9 +506,9 @@ public partial class GameWindows : CanvasLayer
                 GetViewport().SetInputAsHandled();
                 return;
             }
-            var key = keyEvent.Keycode != Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;
-            if (key != Key.Escape && _consoleGrid is not null)
+            if (!GameInput.IsEscape(keyEvent) && _consoleGrid is not null)
             {
+                var key = GameInput.PreferredBindKey(keyEvent);
                 var keyName = GameInput.ConsoleKeyName(key);
                 if (!string.IsNullOrEmpty(keyName))
                     _consoleGrid.Consoles.AssignKey(_consoleCell, _consoleGroupCount, _consoleGunsOnly, _waitingGroup, keyName);
