@@ -98,6 +98,7 @@ public sealed class XnbModel
             {
                 r.ReadInt16();                    // stream
                 int offset = r.ReadInt16();
+                if (offset < 0) throw new InvalidDataException($"Model vertex element has negative offset {offset}.");
                 byte format = r.ReadByte();
                 r.ReadByte();                     // method
                 byte usage = r.ReadByte();
@@ -164,26 +165,29 @@ public sealed class XnbModel
         var uv = elements.FirstOrDefault(e => e.Usage == UsageTextureCoordinate && e.UsageIndex == 0 && e.Format == FormatVector2);
         if (position.Format != FormatVector3) throw new InvalidDataException("Model positions are not Vector3.");
 
-        int first = streamOffset + baseVertex * stride;
-        if (numVertices < 0 || first < 0 || first + (long)numVertices * stride > vertices.Length)
+        if (streamOffset < 0 || baseVertex < 0 || numVertices < 0)
             throw new InvalidDataException("Model part reaches outside its vertex buffer.");
+        long first = streamOffset + (long)baseVertex * stride;
+        if (first + (long)numVertices * stride > vertices.Length)
+            throw new InvalidDataException("Model part reaches outside its vertex buffer.");
+        int firstOffset = (int)first;
         var positions = new Vector3[numVertices];
         var normals = new Vector3[numVertices];
         var uvs = new Vector2[numVertices];
         for (int v = 0; v < numVertices; v++)
         {
-            int at = first + v * stride;
+            int at = firstOffset + v * stride;
             positions[v] = ReadVector3(vertices, at + position.Offset);
             if (normal is not null) normals[v] = ReadVector3(vertices, at + normal.Offset);
             if (uv is not null) uvs[v] = new Vector2(BitConverter.ToSingle(vertices, at + uv.Offset), BitConverter.ToSingle(vertices, at + uv.Offset + 4));
         }
 
         int indexSize = sixteen ? 2 : 4;
-        int count = primitives * 3;
-        if (primitives < 0 || startIndex < 0 || (startIndex + (long)count) * indexSize > indexBytes.Length)
+        long count = (long)primitives * 3;
+        if (primitives < 0 || startIndex < 0 || (startIndex + count) * indexSize > indexBytes.Length)
             throw new InvalidDataException("Model part reaches outside its index buffer.");
-        var indices = new int[count];
-        for (int i = 0; i < count; i++)
+        var indices = new int[(int)count];
+        for (int i = 0; i < indices.Length; i++)
         {
             int at = (startIndex + i) * indexSize;
             int value = sixteen ? BitConverter.ToUInt16(indexBytes, at) : BitConverter.ToInt32(indexBytes, at);
@@ -223,9 +227,9 @@ public sealed class XnbModel
 
     static int ReadBone(BinaryReader r, int boneCount)
     {
-        int reference = boneCount < 255 ? r.ReadByte() : (int)r.ReadUInt32();
-        if (reference > boneCount) throw new InvalidDataException($"Model bone reference {reference} is outside 0..{boneCount}.");
-        return reference - 1;
+        uint reference = boneCount < 255 ? r.ReadByte() : r.ReadUInt32();
+        if (reference > (uint)boneCount) throw new InvalidDataException($"Model bone reference {reference} is outside 0..{boneCount}.");
+        return (int)reference - 1;
     }
 
     static string? ReadStringObject(BinaryReader r, XnbFile file)

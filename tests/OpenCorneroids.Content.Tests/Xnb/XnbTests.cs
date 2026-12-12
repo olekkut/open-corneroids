@@ -156,6 +156,150 @@ public class XnbTests
         Assert.Contains("repeat delta", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void XnbModel_MalformedPartBoundsAndBones_ThrowsInvalidDataException()
+    {
+        // 1. Index count overflow: primitives * 3 wraps signed int32 (-1 -> OverflowException, +2 -> silent truncation)
+        var overflowNeg = BuildModelXnb(primitives: 0x55555555u, indexBytes: new byte[6]);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(overflowNeg)));
+
+        var overflowPos = BuildModelXnb(primitives: 0x55555556u, indexBytes: new byte[6]);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(overflowPos)));
+
+        // 2. Negative vertex element offset alongside a positive element so stride > 0
+        var negElemOffset = BuildModelXnb(elements: [(-12, 2, 0, 0), (12, 2, 3, 0)], vertexBytes: new byte[24]);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(negElemOffset)));
+
+        // 3. Negative streamOffset / baseVertex and int32 overflow in baseVertex * stride
+        var negStreamOffset = BuildModelXnb(streamOffset: unchecked((uint)-12), baseVertex: 1, vertexBytes: new byte[24]);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(negStreamOffset)));
+
+        var negBaseVertex = BuildModelXnb(streamOffset: 12, baseVertex: unchecked((uint)-1), vertexBytes: new byte[24]);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(negBaseVertex)));
+
+        var baseVertexOverflow = BuildModelXnb(streamOffset: 0, baseVertex: 0x15555556u, vertexBytes: new byte[24]);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(baseVertexOverflow)));
+
+        // 4. Bone reference sign wrap when boneCount >= 255 (uint32 reference with bit 31 set)
+        var boneWrap = BuildModelXnb(boneCount: 255, firstBoneParentRef: 0xFFFFFFFFu, includeMesh: false);
+        Assert.Throws<InvalidDataException>(() => XnbModel.Read(XnbFile.Read(boneWrap)));
+    }
+
+    static byte[] BuildModelXnb(
+        int boneCount = 1,
+        uint firstBoneParentRef = 0,
+        bool includeMesh = true,
+        (short Offset, byte Format, byte Usage, byte UsageIndex)[]? elements = null,
+        byte[]? vertexBytes = null,
+        byte[]? indexBytes = null,
+        uint streamOffset = 0,
+        uint baseVertex = 0,
+        uint numVertices = 1,
+        uint startIndex = 0,
+        uint primitives = 0)
+    {
+        elements ??= [(0, 2, 0, 0)]; // Position Vector3 at offset 0 (stride 12)
+        vertexBytes ??= new byte[12];
+        indexBytes ??= new byte[6];
+
+        using var content = new MemoryStream();
+        using (var w = new BinaryWriter(content, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            // Type readers (1-based: 1=ModelReader, 2=VertexDeclarationReader, 3=VertexBufferReader, 4=IndexBufferReader)
+            w.Write7BitEncodedInt(4);
+            string[] readers =
+            [
+                "Microsoft.Xna.Framework.Content.ModelReader",
+                "Microsoft.Xna.Framework.Content.VertexDeclarationReader",
+                "Microsoft.Xna.Framework.Content.VertexBufferReader",
+                "Microsoft.Xna.Framework.Content.IndexBufferReader",
+            ];
+            foreach (var r in readers)
+            {
+                w.Write(r);
+                w.Write(0);
+            }
+            w.Write7BitEncodedInt(0); // shared resources
+            w.Write7BitEncodedInt(1); // primary object: ModelReader
+
+            // Bones
+            w.Write((uint)boneCount);
+            for (int i = 0; i < boneCount; i++)
+            {
+                w.Write7BitEncodedInt(0); // null name
+                for (int f = 0; f < 16; f++) w.Write(f % 5 == 0 ? 1f : 0f);
+            }
+            for (int i = 0; i < boneCount; i++)
+            {
+                uint parent = i == 0 ? firstBoneParentRef : 0u;
+                WriteBoneRef(w, boneCount, parent);
+                w.Write(0u); // 0 children
+            }
+
+            // Vertex declarations
+            w.Write(1u);
+            w.Write7BitEncodedInt(2); // VertexDeclarationReader
+            w.Write((uint)elements.Length);
+            foreach (var (offset, format, usage, usageIndex) in elements)
+            {
+                w.Write((short)0);      // stream
+                w.Write(offset);        // offset
+                w.Write(format);        // format
+                w.Write((byte)0);       // method
+                w.Write(usage);         // usage
+                w.Write(usageIndex);    // usageIndex
+            }
+
+            // Meshes
+            if (includeMesh)
+            {
+                w.Write(1u);
+                w.Write7BitEncodedInt(0); // null mesh name
+                WriteBoneRef(w, boneCount, 0u);
+                for (int i = 0; i < 4; i++) w.Write(0f); // bounding sphere
+                w.Write7BitEncodedInt(3); // VertexBufferReader
+                w.Write((uint)vertexBytes.Length);
+                w.Write(vertexBytes);
+                w.Write7BitEncodedInt(4); // IndexBufferReader
+                w.Write(true); // 16-bit indices
+                w.Write((uint)indexBytes.Length);
+                w.Write(indexBytes);
+                w.Write7BitEncodedInt(0); // mesh tag = null
+                w.Write(1u); // 1 part
+                w.Write(streamOffset);
+                w.Write(baseVertex);
+                w.Write(numVertices);
+                w.Write(startIndex);
+                w.Write(primitives);
+                w.Write(0u); // declaration 0
+                w.Write7BitEncodedInt(0); // part tag = null
+                w.Write7BitEncodedInt(0); // effect shared resource index
+            }
+            else
+            {
+                w.Write(0u);
+            }
+
+            WriteBoneRef(w, boneCount, 0u); // root bone
+            w.Write7BitEncodedInt(0);       // model tag = null
+        }
+
+        byte[] payload = content.ToArray();
+        byte[] file = new byte[10 + payload.Length];
+        "XNBw"u8.CopyTo(file);
+        file[4] = 4;
+        file[5] = 0;
+        BitConverter.GetBytes(file.Length).CopyTo(file, 6);
+        payload.CopyTo(file, 10);
+        return file;
+
+        static void WriteBoneRef(BinaryWriter w, int count, uint value)
+        {
+            if (count < 255) w.Write((byte)value);
+            else w.Write(value);
+        }
+    }
+
     sealed class LzxBitWriter
     {
         readonly List<byte> _bytes = new();
