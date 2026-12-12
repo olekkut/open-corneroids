@@ -1250,12 +1250,26 @@ public partial class WorldView : Node3D, IDebugConsoleHost
 
     public void PlacePreviewed()
     {
-        int before = Voxels.Objects.Count;
+        int revisionBefore = Voxels.Revision;
+        int objectsBefore = Voxels.Objects.Count;
+        var targetCell = Player.PinnedAim?.Before;
         Player.PlaceAtAim();
         Player.PinnedAim = null;
-        GD.Print(Voxels.Objects.Count > before
-            ? $"--place: placed {Voxels.Palette.Item(Voxels.Objects.MaxBy(o => o.Id)!.Block).Name} at {Voxels.Objects.MaxBy(o => o.Id)!.Origin}"
-            : "--place: nothing placed (see the HUD message)");
+        var outcome = PlacementDetectionRules.Detect(revisionBefore, Voxels.Revision, objectsBefore, Voxels.Objects.Count);
+        string? name = null;
+        string? coords = null;
+        if (outcome == PlacementOutcomeKind.ObjectPlaced && Voxels.Objects.MaxBy(o => o.Id) is { } placedObj)
+        {
+            name = Voxels.Palette.Item(placedObj.Block).Name;
+            coords = FormattableString.Invariant($"({placedObj.Origin.X}, {placedObj.Origin.Y}, {placedObj.Origin.Z})");
+        }
+        else if (outcome == PlacementOutcomeKind.BlockPlaced && targetCell is { } cell)
+        {
+            ushort block = Voxels.Get(cell);
+            name = block != BlockPalette.Air ? Voxels.Palette.Item(block).Name : null;
+            coords = FormattableString.Invariant($"({cell.X}, {cell.Y}, {cell.Z})");
+        }
+        GD.Print(PlacementDetectionRules.FormatMessage(outcome, name, coords));
     }
 
     // ---- ship hooks ----
