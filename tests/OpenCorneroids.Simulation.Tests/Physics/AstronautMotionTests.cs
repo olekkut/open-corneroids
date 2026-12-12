@@ -70,4 +70,19 @@ public class AstronautMotionTests
     {
         Assert.Equal(HardSpeedLimit, Step(new Vector3(0, 0, -50), Keys(Vector3.Zero, boost: true), Dt).Length(), 3);
     }
+
+    [Fact]
+    public void HoldingBoostWithoutPower_SuppressesForwardThrust()
+    {
+        // Holding Shift + W without enough suit power gives no forward push at all, as in the original.
+        var forwardOnly = new AstronautMotion.Input(Forward, Forward, ForwardHeld: true, Boost: false, BoostHeld: true);
+        Assert.Equal(Vector3.Zero, Step(Vector3.Zero, forwardOnly, 0.1f));
+
+        // Strafe and vertical keys still apply while forward thrust is suppressed.
+        var forwardAndStrafe = new AstronautMotion.Input(Forward + Vector3.UnitX, Forward, ForwardHeld: true, Boost: false, BoostHeld: true);
+        var velocity = Step(Vector3.Zero, forwardAndStrafe, 0.1f);
+        Assert.Equal(0.5f, velocity.X, 4);
+        Assert.Equal(0f, velocity.Y, 4);
+        Assert.Equal(0f, velocity.Z, 4);
+    }
 }

@@ -26,7 +26,8 @@ public static class AstronautMotion
     /// <param name="Forward">The view's forward unit vector.</param>
     /// <param name="ForwardHeld">Whether the forward key is among <paramref name="Keys"/>, so a boost can replace it.</param>
     /// <param name="Boost">Boosting this frame: the key is held and the suit paid for it.</param>
-    public readonly record struct Input(Vector3 Keys, Vector3 Forward, bool ForwardHeld, bool Boost);
+    /// <param name="BoostHeld">Whether the boost key is held, even when the suit lacked power to boost (suppresses forward thrust, as in the original).</param>
+    public readonly record struct Input(Vector3 Keys, Vector3 Forward, bool ForwardHeld, bool Boost, bool BoostHeld = false);
 
     /// <summary>The accelerations and limits <see cref="Step"/> uses, in m/s² and m/s.</summary>
     public readonly record struct Tuning(
@@ -64,10 +65,13 @@ public static class AstronautMotion
         float keyAccel = tuning.KeyAcceleration * scale;
         float boostAccel = tuning.BoostAcceleration * scale;
         var push = input.Keys * keyAccel;
+        if ((input.Boost || input.BoostHeld) && input.ForwardHeld)
+        {
+            // Holding boost replaces the forward key even when out of suit power, as in the original.
+            push -= input.Forward * keyAccel;
+        }
         if (input.Boost)
         {
-            // The boost takes the forward key's place (and works without it).
-            if (input.ForwardHeld) push -= input.Forward * keyAccel;
             push += input.Forward * boostAccel;
         }
         velocity += push * dt;
