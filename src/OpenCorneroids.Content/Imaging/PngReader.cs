@@ -38,6 +38,8 @@ public static class PngReader
         stream.ReadExactly(head);
         if (!head[..8].SequenceEqual(Signature) || !head[12..16].SequenceEqual("IHDR"u8))
             throw new InvalidDataException("not a PNG file");
+        if (BinaryPrimitives.ReadInt32BigEndian(head[8..12]) < 13)
+            throw new InvalidDataException("truncated PNG IHDR chunk");
         return (BinaryPrimitives.ReadInt32BigEndian(head[16..]), BinaryPrimitives.ReadInt32BigEndian(head[20..]));
     }
 
@@ -53,7 +55,7 @@ public static class PngReader
         for (int pos = 8; pos + 12 <= data.Length;)
         {
             int length = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(pos));
-            if (length < 0 || pos + 12 + length > data.Length)
+            if (length < 0 || length > data.Length - pos - 12)
                 throw new InvalidDataException("truncated PNG chunk");
             var type = Encoding.ASCII.GetString(data, pos + 4, 4);
             var body = data.AsSpan(pos + 8, length);
@@ -62,6 +64,8 @@ public static class PngReader
             switch (type)
             {
                 case "IHDR":
+                    if (body.Length < 13)
+                        throw new InvalidDataException("truncated PNG IHDR chunk");
                     width = BinaryPrimitives.ReadInt32BigEndian(body);
                     height = BinaryPrimitives.ReadInt32BigEndian(body[4..]);
                     colorType = body[9];

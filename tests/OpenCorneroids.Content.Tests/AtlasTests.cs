@@ -105,4 +105,37 @@ public class AtlasTests
         Assert.Equal(3, diagnostics.Count(d => d.Code == Codes.RegionEmpty && d.Message.Contains("Torch block")));
         Assert.DoesNotContain(diagnostics, d => d.Code == Codes.RegionSizeDiffers && d.Severity > Severity.Info);
     }
+
+    [Fact]
+    public void CorruptPngWithShortIhdrOrOverflowChunk_ReportsTextureUnreadable()
+    {
+        byte[] overflowChunk =
+        [
+            137, 80, 78, 71, 13, 10, 26, 10,
+            0x7F, 0xFF, 0xFF, 0xF5,
+            (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+            0, 0, 0, 0
+        ];
+        byte[] shortIhdr =
+        [
+            137, 80, 78, 71, 13, 10, 26, 10,
+            0, 0, 0, 4,
+            (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+            0, 0, 0, 1,
+            0, 0, 0, 0
+        ];
+
+        foreach (var badPng in new[] { overflowChunk, shortIhdr })
+        {
+            var source = new MemorySource("game").WithAtlases().Add("Textures/Blocks/mini.png", badPng);
+            var view = new LayeredSource([source]);
+            var diagnostics = new DiagnosticBag();
+            var catalog = AtlasCatalog.Build(view, diagnostics);
+
+            var grid = AtlasGrid.Load(catalog.BlockAtlases["miniblocks"], view, diagnostics);
+
+            Assert.Null(grid);
+            Assert.Contains(diagnostics, d => d.Code == Codes.TextureUnreadable);
+        }
+    }
 }

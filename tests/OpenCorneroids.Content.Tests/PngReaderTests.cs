@@ -26,4 +26,30 @@ public class PngReaderTests
     [Fact]
     public void Refuses_files_that_are_not_PNGs() =>
         Assert.Throws<InvalidDataException>(() => PngReader.Read("GIF89a not a png"u8.ToArray()));
+
+    [Fact]
+    public void MalformedChunkLengthOverflow_AndShortIhdr_ThrowInvalidDataException()
+    {
+        // 1. Chunk length = int.MaxValue - 10 (0x7FFFFFF5): pos + 12 + length overflows signed Int32
+        byte[] overflowChunk =
+        [
+            137, 80, 78, 71, 13, 10, 26, 10,
+            0x7F, 0xFF, 0xFF, 0xF5,
+            (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+            0, 0, 0, 0
+        ];
+        Assert.Throws<InvalidDataException>(() => PngReader.Read(overflowChunk));
+
+        // 2. Short IHDR chunk with declared length 4 (< 13 required bytes)
+        byte[] shortIhdr =
+        [
+            137, 80, 78, 71, 13, 10, 26, 10,
+            0, 0, 0, 4,
+            (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+            0, 0, 0, 1,
+            0, 0, 0, 0
+        ];
+        Assert.Throws<InvalidDataException>(() => PngReader.Read(shortIhdr));
+        Assert.Throws<InvalidDataException>(() => PngReader.ReadSize(new MemoryStream(shortIhdr)));
+    }
 }
