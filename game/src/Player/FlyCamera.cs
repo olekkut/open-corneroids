@@ -1614,8 +1614,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
             RotateObjectLocal(Vector3.Back, roll * WalkRollRate * (float)delta);
             Orthonormalize();
         }
-        bool boost = Held(GameInput.Boost) && _mode.TryBoost(delta);
-        var motion = new Simulation.Physics.AstronautMotion.Input(keys.ToNumerics(), (-basis.Z).ToNumerics(), Held(GameInput.Forward), boost);
+        var motion = AstronautInputMapper.Build(keys.ToNumerics(), (-basis.Z).ToNumerics(), Held(GameInput.Forward), Held(GameInput.Boost), () => _mode.TryBoost(delta));
         UpdateBoarding();
         GlobalPosition = Motor.Step(GlobalPosition, motion, (float)delta, _grids, _riding);
         RememberRide();
