@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Simulation.Combat;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
 using Num = System.Numerics;
@@ -98,15 +99,19 @@ public partial class Projectiles : Node3D
 
     public int InFlight => _shots.Count;
 
+    public int ShotLimit => MaxShots;
+
+    public bool CanFire => ShotAttemptRules.HasCapacity(_shots.Count, MaxShots);
+
     /// <summary>Launches one shot from <paramref name="from"/> along <paramref name="direction"/>; <paramref name="carrier"/>
     /// is the shooter's own velocity, which the shot keeps only with <c>sv_projectile_inherit_velocity</c> (the
     /// original's shots fly at their own speed whatever the shooter does). At <c>sv_projectile_limit</c> shots in
     /// flight no new one is fired, as in the original. <paramref name="fromPlayer"/>: the player's own hand weapon.
     /// <paramref name="speedScale"/> multiplies the projectile's speed (a hand weapon's spread changes it, as in the
-    /// original).</summary>
-    public void Fire(ProjectileDef def, Vector3 from, Vector3 direction, Vector3 carrier, bool fromPlayer = false, float speedScale = 1)
+    /// original). Returns true when a shot was spawned.</summary>
+    public bool Fire(ProjectileDef def, Vector3 from, Vector3 direction, Vector3 carrier, bool fromPlayer = false, float speedScale = 1)
     {
-        if (direction == Vector3.Zero || _shots.Count >= Math.Max(1, MaxShots)) return;
+        if (direction == Vector3.Zero || !CanFire) return false;
         if (!Cvars.Bool(Simulation.Settings.Cvars.ProjectileInheritVelocity)) carrier = Vector3.Zero;
         var shot = new Shot
         {
@@ -116,6 +121,7 @@ public partial class Projectiles : Node3D
         _shots.Add(shot);
         // Drawn at the muzzle this frame too, even when fired after the shots were moved.
         QueueDraw();
+        return true;
     }
 
     /// <summary>
@@ -173,17 +179,18 @@ public partial class Projectiles : Node3D
         if (!ship.Systems.IsBlockActive(new BlockTarget(ship, gun.Cell, gun.Obj))) return false;
         var key = (ship, gun.Obj, gun.Cell);
         if (!_gunTriggers.TryGetValue(key, out var trigger)) _gunTriggers[key] = trigger = new Trigger();
-        if (!trigger.TryFire(now, gun.Data.ReloadMs)) return false;
-        var turn = gun.Obj?.Orientation ?? ship.TurnOf(gun.Cell);
-        var local = turn.Apply(Num.Vector3.UnitY).ToGodot();
-        var center = gun.Obj?.ModelBox.GetCenter() ?? (Vector3)gun.Cell + new Vector3(0.5f, 0.5f, 0.5f);
-        var muzzle = ship.ToGlobal(center + local * gun.Data.BarrelLength);
-        var barrelWorld = ship.GlobalBasis * local;
-        var direction = aimForwardWorld is { } aim
-            ? ConsoleBinding.GunAimDirection(barrelWorld.ToNumerics(), aim.ToNumerics()).ToGodot()
-            : barrelWorld;
-        Fire(gun.Def, muzzle, direction, ship.PointVelocity(muzzle));
-        return true;
+        return ShotAttemptRules.TryGunShot(_shots.Count, MaxShots, trigger, now, gun.Data.ReloadMs, () =>
+        {
+            var turn = gun.Obj?.Orientation ?? ship.TurnOf(gun.Cell);
+            var local = turn.Apply(Num.Vector3.UnitY).ToGodot();
+            var center = gun.Obj?.ModelBox.GetCenter() ?? (Vector3)gun.Cell + new Vector3(0.5f, 0.5f, 0.5f);
+            var muzzle = ship.ToGlobal(center + local * gun.Data.BarrelLength);
+            var barrelWorld = ship.GlobalBasis * local;
+            var direction = aimForwardWorld is { } aim
+                ? ConsoleBinding.GunAimDirection(barrelWorld.ToNumerics(), aim.ToNumerics()).ToGodot()
+                : barrelWorld;
+            return Fire(gun.Def, muzzle, direction, ship.PointVelocity(muzzle));
+        });
     }
 
     public override void _Process(double delta)

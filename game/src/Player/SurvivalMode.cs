@@ -315,23 +315,36 @@ public sealed class SurvivalMode : PlayMode
         if (Shots is null || !_itemset.Projectiles.TryGetValue(weapon.ProjectileId, out var projectile)) return;
         double now = Time.GetTicksMsec() / 1000.0;
         if (!_triggers.TryGetValue(held.ItemId, out var trigger)) _triggers[held.ItemId] = trigger = new Trigger();
-        if (trigger.Wait(now) > 0) return;
-        if (!_suit.TryUse(Weapons.ShotCost(held, Cvars.Bool(Simulation.Settings.Cvars.WeaponNegativePower))))
+        var (eye, forward, velocity) = View;
+        var aim = forward.ToNumerics();
+        var direction = System.Numerics.Vector3.Zero;
+        double powerCost = Weapons.ShotCost(held, Cvars.Bool(Simulation.Settings.Cvars.WeaponNegativePower));
+        var outcome = ShotAttemptRules.TryHandShot(
+            Shots.InFlight,
+            Shots.ShotLimit,
+            trigger,
+            now,
+            weapon.ReloadMs,
+            _suit,
+            powerCost,
+            canSpawn: forward != Vector3.Zero,
+            spawnShot: () =>
+            {
+                direction = Cvars.Int(Simulation.Settings.Cvars.WeaponSpreadMode) == 0
+                    ? _spread.Next(held.ItemId, aim, weapon.Spread)
+                    : Weapons.Spread(aim, weapon.Spread, Random.Shared.NextDouble(), Random.Shared.NextDouble());
+                var up = ViewUp.Normalized();
+                var right = forward.Cross(up).Normalized();
+                var from = Weapons.ShotOrigin(eye.ToNumerics(), aim, right.ToNumerics(), up.ToNumerics(),
+                    Cvars.Float(Simulation.Settings.Cvars.ShotForwardOffset)).ToGodot();
+                return Shots.Fire(projectile, from, direction.ToGodot(), velocity, fromPlayer: true, speedScale: direction.Length());
+            });
+        if (outcome == ShotAttemptOutcome.InsufficientPower)
         {
             Hud.Flash($"Not enough power to fire the {held.Name}", warning: true);
             return;
         }
-        trigger.TryFire(now, weapon.ReloadMs);
-        var (eye, forward, velocity) = View;
-        var aim = forward.ToNumerics();
-        var direction = Cvars.Int(Simulation.Settings.Cvars.WeaponSpreadMode) == 0
-            ? _spread.Next(held.ItemId, aim, weapon.Spread)
-            : Weapons.Spread(aim, weapon.Spread, Random.Shared.NextDouble(), Random.Shared.NextDouble());
-        var up = ViewUp.Normalized();
-        var right = forward.Cross(up).Normalized();
-        var from = Weapons.ShotOrigin(eye.ToNumerics(), aim, right.ToNumerics(), up.ToNumerics(),
-            Cvars.Float(Simulation.Settings.Cvars.ShotForwardOffset)).ToGodot();
-        Shots.Fire(projectile, from, direction.ToGodot(), velocity, fromPlayer: true, speedScale: direction.Length());
+        if (outcome != ShotAttemptOutcome.Fired) return;
         if (Cvars.Bool(Simulation.Settings.Cvars.RecoilPush))
             Push?.Invoke(Weapons.Recoil(direction, weapon.Pushback, projectile,
                 Cvars.Float(Simulation.Settings.Cvars.RecoilScale)).ToGodot());
