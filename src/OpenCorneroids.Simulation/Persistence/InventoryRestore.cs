@@ -83,14 +83,12 @@ public static class InventoryRestore
         for (int i = 0; i < saved.Count; i++)
         {
             if (saved[i] is not { Quantity: > 0 } stack) continue;
-            if (i >= inventory.Slots.Count) { overflow.Add(stack); continue; }
             if (!itemset.ItemsById.ContainsKey(stack.ItemId)) unknown++;
             int max = inventory.MaxStackOf(stack.ItemId);
+            if (stack.Quantity > max) split++;
+            if (i >= inventory.Slots.Count) { overflow.Add(stack); continue; }
             if (stack.Quantity > max)
-            {
-                split++;
                 overflow.Add(stack with { Quantity = stack.Quantity - max });
-            }
             inventory.SetSlot(i, stack);
         }
         long lost = 0;

@@ -232,4 +232,17 @@ public class InventoryRestoreTests
             new SuitRestoreReport(1, 0).Describe("Test"));
         Assert.EndsWith("; 3 did not fit and were lost", new SuitRestoreReport(1, 3).Describe("Test"));
     }
+
+    [Fact]
+    public void UnknownAndOversizedStacksBeyondCapacity_AreCountedInReport()
+    {
+        var set = Set();
+        var inventory = Inventory.ForItemset(set, 4);
+
+        // Slots 4 and 5 lie beyond the 4-slot inventory capacity: one unknown item, one oversized Plate stack (max 10).
+        var report = InventoryRestore.Restore(inventory, [null, null, null, null, S(Unknown, 5), S(Plate, 25)], set);
+
+        Assert.Equal(new InventoryRestoreReport(UnknownStacks: 1, SplitStacks: 1, LostItems: 0), report);
+        Assert.Equal([S(Unknown, 5), S(Plate, 10), S(Plate, 10), S(Plate, 5)], inventory.Slots);
+    }
 }
