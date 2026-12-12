@@ -93,4 +93,101 @@ public class XnbTests
         Assert.Equal(["R"], xnb.TypeReaders);
         Assert.Null(xnb.PrimaryReader);
     }
+
+    [Theory]
+    [InlineData(17)]
+    [InlineData(18)]
+    [InlineData(19)]
+    public void Lzx_MalformedPreTreeRepeatDelta_ThrowsInvalidDataException(int badDeltaSymbol)
+    {
+        // Build a Verbatim LZX block whose pre-tree assigns codes:
+        //   19 -> 0 (1 bit), 17 -> 10 (2 bits), 18 -> 11 (2 bits).
+        // Emit z = 19, run = 0 (+4), then an invalid repeat delta symbol >= 17,
+        // and finish both main-tree pre-tree runs so Huffman construction runs if unguarded.
+        var bits = new LzxBitWriter();
+        bits.Write(0, 1);   // no intel header
+        bits.Write(1, 3);   // BlockType.Verbatim
+        bits.Write(1, 24);  // blockLength = 1
+
+        // Main lengths 0..255 pre-tree: sym 17 = len 2, sym 18 = len 2, sym 19 = len 1
+        for (int i = 0; i < 20; i++)
+            bits.Write(i switch { 17 => 2, 18 => 2, 19 => 1, _ => 0 }, 4);
+
+        bits.Write(0, 1);   // z = 19
+        bits.Write(0, 1);   // run = 0 + 4 = 4
+        if (badDeltaSymbol == 17) bits.Write(0b10, 2);
+        else if (badDeltaSymbol == 18) bits.Write(0b11, 2);
+        else bits.Write(0, 1); // 19
+
+        // Fill remaining 252 entries (4..255) with zeros: 4 * 51 + 48 = 252
+        for (int i = 0; i < 4; i++)
+        {
+            bits.Write(0b11, 2); // z = 18
+            bits.Write(31, 5);   // run = 51
+        }
+        bits.Write(0b11, 2);     // z = 18
+        bits.Write(28, 5);       // run = 48
+
+        // Main lengths 256..511 pre-tree: sym 0 = len 1 (code 0), sym 18 = len 1 (code 1)
+        for (int i = 0; i < 20; i++)
+            bits.Write(i is 0 or 18 ? 1 : 0, 4);
+        for (int i = 0; i < 5; i++)
+        {
+            bits.Write(1, 1);    // z = 18
+            bits.Write(31, 5);   // run = 51 (5 * 51 = 255)
+        }
+        bits.Write(0, 1);        // z = 0 (1 zero -> total 256)
+
+        // Length tree pre-tree: sym 0 = len 1 (code 0), sym 18 = len 1 (code 1), fill 249 zeros
+        for (int i = 0; i < 20; i++)
+            bits.Write(i is 0 or 18 ? 1 : 0, 4);
+        for (int i = 0; i < 4; i++)
+        {
+            bits.Write(1, 1);    // z = 18
+            bits.Write(31, 5);   // 4 * 51 = 204
+        }
+        bits.Write(1, 1);        // z = 18
+        bits.Write(25, 5);       // run = 45 (204 + 45 = 249)
+
+        var frame = bits.ToArray();
+        var decoder = new LzxDecoder(16);
+        var output = new byte[1];
+        var ex = Assert.Throws<InvalidDataException>(() => decoder.Decompress(frame, output));
+        Assert.Contains("repeat delta", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    sealed class LzxBitWriter
+    {
+        readonly List<byte> _bytes = new();
+        int _word;
+        int _bits;
+
+        public void Write(int value, int count)
+        {
+            for (int i = count - 1; i >= 0; i--)
+            {
+                _word = (_word << 1) | ((value >> i) & 1);
+                if (++_bits == 16)
+                {
+                    _bytes.Add((byte)(_word & 0xFF));
+                    _bytes.Add((byte)((_word >> 8) & 0xFF));
+                    _word = 0;
+                    _bits = 0;
+                }
+            }
+        }
+
+        public byte[] ToArray()
+        {
+            if (_bits > 0)
+            {
+                _word <<= 16 - _bits;
+                _bytes.Add((byte)(_word & 0xFF));
+                _bytes.Add((byte)((_word >> 8) & 0xFF));
+                _word = 0;
+                _bits = 0;
+            }
+            return _bytes.ToArray();
+        }
+    }
 }
