@@ -365,14 +365,37 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         return false;
     }
 
+    SeatSessionState CurrentSeatSession() => new(
+        Seated: _seat is not null,
+        HasSeatLookBehindCamera: _seatLookBehindCamera is not null,
+        PrimaryHeld: _primaryHeld,
+        SecondaryHeld: _secondaryHeld,
+        PilotingHud: _seat is not null,
+        SelectionVisible: _hud.SelectionVisible,
+        ShowingOnFootControls: _seat is null,
+        BoardedVisible: _riding is not null);
+
+    void ApplySeatExit(SeatSessionState next, ShipGrid? shipToBoard)
+    {
+        if (!next.Seated) _seat = null;
+        if (!next.HasSeatLookBehindCamera) _seatLookBehindCamera = null;
+        // A button held to fire the guns must not place or use anything when it comes up on foot.
+        _primaryHeld = next.PrimaryHeld;
+        _secondaryHeld = next.SecondaryHeld;
+        _hud.SetPiloting(next.PilotingHud);
+        _hud.SelectionVisible = next.SelectionVisible;
+        _riding = next.BoardedVisible ? shipToBoard : null;
+        _hud.BoardedVisible = next.BoardedVisible;
+        if (next.ShowingOnFootControls)
+            _hud.SetControls(_mode.Controls + "   F5 save");
+    }
+
     void ClearLostSeat()
     {
-        _seat = null;
-        _seatLookBehindCamera = null;
-        _primaryHeld = _secondaryHeld = false;
-        _hud.SetPiloting(false);
-        _hud.SelectionVisible = true;
-        _hud.SetControls(_mode.Controls + "   F5 save");
+        var look = _seatLookBehindCamera;
+        ApplySeatExit(SeatExitTransition.OnShipDestroyed(CurrentSeatSession()), shipToBoard: null);
+        if (look is { } seatLook)
+            GlobalBasis = new Basis(seatLook.GetRotationQuaternion());
     }
     /// <summary>Our own frame rate: <see cref="Engine.GetFramesPerSecond"/> averages whole seconds since startup, so
     /// right after a world loads it still reports the loading hitch ("FPS 1") for a while.</summary>
@@ -1090,22 +1113,15 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
             return;
         }
         var (eye, _) = StandingSpot();
-        _seat = null;
-        _hud.SetPiloting(false);
-        _hud.SelectionVisible = true;
+        var look = _seatLookBehindCamera ?? GlobalBasis;
+        ApplySeatExit(SeatExitTransition.StandUp(CurrentSeatSession()), shipToBoard: seat.Ship);
         GlobalPosition = eye;
         // Facing the way the seat did, roll and all (unless FixedCamera levels to the ship's deck); from a camera block's
         // view, the seat's own look, which waited while the camera turned, as in the original.
-        GlobalBasis = new Basis((_seatLookBehindCamera ?? GlobalBasis).GetRotationQuaternion());
-        _seatLookBehindCamera = null;
+        GlobalBasis = new Basis(look.GetRotationQuaternion());
         Motor.Velocity = Motor.Drift = Vector3.Zero;
-        // A button held to fire the guns must not place or use anything when it comes up on foot.
-        _primaryHeld = _secondaryHeld = false;
-        _riding = seat.Ship;
-        _hud.BoardedVisible = true;
         if (FixedCamera) LevelAstronautView();
         RememberRide();
-        _hud.SetControls(_mode.Controls + "   F5 save");
         if (warning) _hud.Flash(message, warning: true);
     }
 
