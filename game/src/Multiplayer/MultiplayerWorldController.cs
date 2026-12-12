@@ -69,6 +69,9 @@ public partial class MultiplayerWorldController : Node3D
 
     public bool IsActive => Role != MultiplayerRole.None;
 
+    /// <summary>True while hosting or connected to a multiplayer session.</summary>
+    public bool IsMultiplayer => IsActive;
+
     public bool IsHost => Role == MultiplayerRole.Host && _serverSession?.IsRunning == true;
 
     public bool IsRemoteClient => Role == MultiplayerRole.Client;

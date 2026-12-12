@@ -28,6 +28,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     PlayMode _mode = null!;
     GameWindows? _windows;
     DebugConsoleOverlay? _consoleOverlay;
+    ChatOverlay? _chatOverlay;
 
     /// <summary>The rules in play, e.g. for <c>--orientation</c> and <c>--preview</c> to set the selection.</summary>
     public PlayMode Mode => _mode;
@@ -75,7 +76,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// <summary>F1: the welcome window, as in the original.</summary>
     public event Action? HelpRequested;
 
-    bool WindowOpen => _windows?.IsOpen == true || _consoleOverlay?.IsOpen == true || MenusOpen?.Invoke() == true || _beaconDialog is not null;
+    bool WindowOpen => _windows?.IsOpen == true || _consoleOverlay?.IsOpen == true || _chatOverlay?.IsInputOpen == true || MenusOpen?.Invoke() == true || _beaconDialog is not null;
 
     bool CanCaptureMouse => MouseCapturePolicy.ShouldCaptureMouse(
         windowsOpen: _windows?.IsOpen == true,
@@ -83,7 +84,8 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         consoleOpen: _consoleOverlay?.IsOpen == true,
         beaconDialogOpen: _beaconDialog is not null,
         isDead: _dead,
-        inputLocked: _inputLocked);
+        inputLocked: _inputLocked,
+        chatOpen: _chatOverlay?.IsInputOpen == true);
 
     bool IsGridLive(BlockGrid grid) => IsInstanceValid(grid) && _grids.Contains(grid);
 
@@ -99,13 +101,15 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
 
     /// <param name="windows">The modal in-world windows (inventory, crafting, console binding, power network).</param>
     /// <param name="consoleOverlay">The drop-down developer/debug console toggled with <c>`</c>.</param>
-    public void Setup(GridSet grids, Hud hud, PlayMode mode, GameWindows? windows, DebugConsoleOverlay? consoleOverlay = null)
+    /// <param name="chatOverlay">The multiplayer Enter-activated chat overlay (inactive in single-player).</param>
+    public void Setup(GridSet grids, Hud hud, PlayMode mode, GameWindows? windows, DebugConsoleOverlay? consoleOverlay = null, ChatOverlay? chatOverlay = null)
     {
         _grids = grids;
         _hud = hud;
         _mode = mode;
         _windows = windows;
         _consoleOverlay = consoleOverlay;
+        _chatOverlay = chatOverlay;
         _mode.Push = kick => Motor.Velocity += kick;
         SetupOverlays(grids.World);
         Input.MouseMode = Input.MouseModeEnum.Captured;

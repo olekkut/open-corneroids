@@ -207,7 +207,7 @@ public partial class Main : Node
         }
     }
 
-    async Task<WorldView?> StartNewWorldAsync(NewWorldSettings settings, int generation, bool saveWhenReady = false)
+    async Task<WorldView?> StartNewWorldAsync(NewWorldSettings settings, int generation, bool saveWhenReady = false, int? hostPort = null)
     {
         var loading = new LoadingScreen();
         loading.Setup(settings.Name);
@@ -275,7 +275,7 @@ public partial class Main : Node
         }
         Swap(world);
         ApplyNewWorldHooks(world);
-        MaybeStartHost(world);
+        StartHostIfRequested(world, hostPort);
         if (saveWhenReady) world.Save();
         return world;
     }
@@ -405,7 +405,7 @@ public partial class Main : Node
 
     // ---- loading ----
 
-    async Task<WorldView?> LoadWorldAsync(string path, int generation)
+    async Task<WorldView?> LoadWorldAsync(string path, int generation, int? hostPort = null)
     {
         var loading = new LoadingScreen();
         loading.Setup(Path.GetFileNameWithoutExtension(path));
@@ -443,11 +443,11 @@ public partial class Main : Node
         var check = match.Check;
 
         if (AskBeforeLoading(saved, entry, match) is not { } ask)
-            return await OpenSavedAsync(saved, path, entry, check, acceptedCells: 0, acceptedItems: 0, loading, generation);
+            return await OpenSavedAsync(saved, path, entry, check, acceptedCells: 0, acceptedItems: 0, loading, generation, hostPort);
         if (!_transitions.EndLoadToMenu(generation)) return null;
         var menu = ShowMenu(null);
         menu.Confirm(ask.Title, ask.Text,
-            () => StartGuardedLoad(nextGen => OpenSavedAsync(saved, path, entry, check, ask.Cells, ask.Items, null, nextGen)), okText: "Load anyway");
+            () => StartGuardedLoad(nextGen => OpenSavedAsync(saved, path, entry, check, ask.Cells, ask.Items, null, nextGen, hostPort)), okText: "Load anyway");
         return null;
     }
 
@@ -555,7 +555,7 @@ public partial class Main : Node
             ? Path.ChangeExtension(path, WorldStore.Extension)
             : path;
 
-    void FinalizeOpenedSavedWorld(WorldView world, WorldSnapshot saved, string path, BindingResult check, int resolvedPackCount, int acceptedCells, long acceptedItems)
+    void FinalizeOpenedSavedWorld(WorldView world, WorldSnapshot saved, string path, BindingResult check, int resolvedPackCount, int acceptedCells, long acceptedItems, int? hostPort = null)
     {
         GD.Print($"Loaded world '{saved.Name}' from {path} ({check.Status}): {check.Message}");
 
@@ -570,12 +570,12 @@ public partial class Main : Node
             world.Flash(text, warning: true, seconds: 10);
         }
         ApplyHooks(world);
-        MaybeStartHost(world);
+        StartHostIfRequested(world, hostPort);
 
         GuardLosses(world, saved, acceptedCells, acceptedItems);
     }
 
-    async Task<WorldView?> OpenSavedAsync(WorldSnapshot saved, string path, ItemsetEntry entry, BindingResult check, int acceptedCells, long acceptedItems, LoadingScreen? loading, int generation)
+    async Task<WorldView?> OpenSavedAsync(WorldSnapshot saved, string path, ItemsetEntry entry, BindingResult check, int acceptedCells, long acceptedItems, LoadingScreen? loading, int generation, int? hostPort = null)
     {
         if (loading is null)
         {
@@ -647,7 +647,7 @@ public partial class Main : Node
             return null;
         }
         Swap(world);
-        FinalizeOpenedSavedWorld(world, saved, path, check, packs.Count, acceptedCells, acceptedItems);
+        FinalizeOpenedSavedWorld(world, saved, path, check, packs.Count, acceptedCells, acceptedItems, hostPort);
         return world;
     }
 
@@ -773,6 +773,9 @@ public partial class Main : Node
         var menu = new MainMenu();
         menu.NewWorldRequested += settings => StartGuardedLoad(gen => StartNewWorldAsync(settings, gen));
         menu.LoadRequested += path => StartGuardedLoad(gen => LoadWorldAsync(path, gen));
+        menu.JoinRequested += (host, port) => StartGuardedLoad(gen => ConnectToServerAsync(host, port, gen));
+        menu.HostLoadRequested += (path, port) => StartGuardedLoad(gen => LoadWorldAsync(path, gen, hostPort: port));
+        menu.HostNewWorldRequested += (settings, port) => StartGuardedLoad(gen => StartNewWorldAsync(settings, gen, hostPort: port));
         Swap(menu);
         menu.Setup(_library, _roots, error);
         return menu;
@@ -784,9 +787,21 @@ public partial class Main : Node
         world.ConnectRequested += (host, port) => StartGuardedLoad(gen => ConnectToServerAsync(host, port, gen));
     }
 
+    void StartHostIfRequested(WorldView world, int? explicitHostPort)
+    {
+        if (world.IsRemoteClient || world.Network?.IsHost == true) return;
+        if (explicitHostPort is { } menuPort)
+        {
+            if (!world.StartMultiplayerHost(menuPort, out var hostError))
+                world.Flash($"Could not host on UDP port {menuPort}: {hostError}", warning: true, seconds: 8);
+            return;
+        }
+        MaybeStartHost(world);
+    }
+
     void MaybeStartHost(WorldView world)
     {
-        if (!_args.Host || _hostStarted || world.IsRemoteClient) return;
+        if (!_args.Host || _hostStarted || world.IsRemoteClient || world.Network?.IsHost == true) return;
         _hostStarted = true;
         int port = _args.HostPort ?? Settings.GameSettings.Cvars.Int(Cvars.Port);
         if (!world.StartMultiplayerHost(port, out var hostError))

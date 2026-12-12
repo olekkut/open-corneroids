@@ -2,8 +2,8 @@ namespace OpenCorneroids.Simulation.GameRules;
 
 /// <summary>
 /// Unified mouse-capture decision shared across in-world overlays (debug console, in-world windows, modal menus,
-/// beacon dialog, death screen, and locked scripted runs), so closing one overlay never captures the mouse while
-/// another blocker remains active.
+/// beacon dialog, multiplayer chat input, death screen, and locked scripted runs), so closing one overlay never
+/// captures the mouse while another blocker remains active.
 /// </summary>
 public static class MouseCapturePolicy
 {
@@ -13,8 +13,9 @@ public static class MouseCapturePolicy
         bool consoleOpen,
         bool beaconDialogOpen,
         bool isDead,
-        bool inputLocked) =>
-        !windowsOpen && !menusOpen && !consoleOpen && !beaconDialogOpen && !isDead && !inputLocked;
+        bool inputLocked,
+        bool chatOpen = false) =>
+        !windowsOpen && !menusOpen && !consoleOpen && !beaconDialogOpen && !isDead && !inputLocked && !chatOpen;
 
     /// <summary>True when pressing F1 may open the welcome/help overlay (never while dead or over another window).</summary>
     public static bool CanOpenHelp(bool isDead, bool windowOpen) => !isDead && !windowOpen;

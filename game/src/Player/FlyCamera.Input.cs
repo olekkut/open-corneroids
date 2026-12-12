@@ -33,7 +33,7 @@ public partial class FlyCamera
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (_consoleOverlay?.IsOpen == true) return;
+        if (_consoleOverlay?.IsOpen == true || _chatOverlay?.IsInputOpen == true) return;
         if (@event is InputEventMouseMotion or InputEventKey { Pressed: true }) PinnedAim = null;
         if (@event is InputEventKey { Pressed: true, Echo: false } fnKey)
         {
@@ -82,6 +82,16 @@ public partial class FlyCamera
         if (WindowOpen)
         {
             WindowInput(@event);
+            return;
+        }
+        // Multiplayer chat (Enter), as in the original: only active in multiplayer and never while another window is open.
+        if (@event is InputEventKey { Pressed: true, Echo: false } chatKey &&
+            chatKey.Keycode is Key.Enter or Key.KpEnter &&
+            _chatOverlay?.IsMultiplayerActive == true)
+        {
+            StopActions();
+            _chatOverlay.OpenInput();
+            GetViewport().SetInputAsHandled();
             return;
         }
         if (_seat is not null)

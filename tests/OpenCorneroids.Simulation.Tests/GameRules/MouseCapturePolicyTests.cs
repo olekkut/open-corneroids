@@ -46,4 +46,26 @@ public sealed class MouseCapturePolicyTests
     {
         Assert.Equal(expected, MouseCapturePolicy.CanOpenHelp(isDead, windowOpen));
     }
+
+    [Fact]
+    public void ChatOpen_BlocksMouseCapture()
+    {
+        Assert.False(MouseCapturePolicy.ShouldCaptureMouse(
+            windowsOpen: false,
+            menusOpen: false,
+            consoleOpen: false,
+            beaconDialogOpen: false,
+            isDead: false,
+            inputLocked: false,
+            chatOpen: true));
+
+        Assert.True(MouseCapturePolicy.ShouldCaptureMouse(
+            windowsOpen: false,
+            menusOpen: false,
+            consoleOpen: false,
+            beaconDialogOpen: false,
+            isDead: false,
+            inputLocked: false,
+            chatOpen: false));
+    }
 }

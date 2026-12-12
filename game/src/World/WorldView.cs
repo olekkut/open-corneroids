@@ -118,6 +118,12 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     /// <summary>In-game drop-down developer/debug console (<c>`</c>).</summary>
     public DebugConsoleOverlay DebugConsole { get; private set; } = null!;
 
+    /// <summary>Ours: multiplayer Enter-activated chat feed and input bar (inactive in single-player).</summary>
+    public ChatOverlay Chat { get; private set; } = null!;
+
+    /// <summary>Ours: multiplayer Tab-held scoreboard overlay (inactive in single-player).</summary>
+    public ScoreboardOverlay Scoreboard { get; private set; } = null!;
+
     public delegate Task ProgressReporter(string step, double fraction, string? detail = null, string? completed = null);
 
     static CvarStore Cvars => GameSettings.Cvars;
@@ -233,6 +239,16 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         consoleOverlay.Setup(this, ShouldCaptureMouse);
         DebugConsole = consoleOverlay;
 
+        var chatOverlay = new ChatOverlay { Name = "Chat" };
+        AddChild(chatOverlay);
+        chatOverlay.Setup(ShouldCaptureMouse);
+        Chat = chatOverlay;
+
+        var scoreboardOverlay = new ScoreboardOverlay { Name = "Scoreboard" };
+        AddChild(scoreboardOverlay);
+        scoreboardOverlay.Setup(CanShowScoreboard);
+        Scoreboard = scoreboardOverlay;
+
         var camera = new FlyCamera { Name = "Player", Position = eye, Beacons = Beacons };
         AddChild(camera);
         if (saved is null)
@@ -263,7 +279,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         _torches = torches;
         if (mode is SurvivalMode survival)
             survival.Drops = EnsureDrops();
-        camera.Setup(Grids, hud, mode, windows, consoleOverlay);
+        camera.Setup(Grids, hud, mode, windows, consoleOverlay, chatOverlay);
         // The Game menu, Options and the welcome window sit above the HUD and the in-world windows.
         _menus = new CanvasLayer { Name = "Menus", Layer = 6 };
         AddChild(_menus);
@@ -311,6 +327,8 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     {
         // The store outlives this world; leaving the handler would keep the whole view alive.
         _cvarSubscription.OnExitTree(() => Cvars.Changed -= OnSettingChanged);
+        Chat?.Bind(null);
+        Scoreboard?.Bind(null);
         UnbindMultiplayerEvents();
         Network?.Shutdown("World closed");
         SoundSystem.Current?.StopWorldSounds();
@@ -328,6 +346,8 @@ public partial class WorldView : Node3D, IDebugConsoleHost
             UnbindMultiplayerEvents();
             return false;
         }
+        Chat?.Bind(Network);
+        Scoreboard?.Bind(Network);
         return true;
     }
 
@@ -343,6 +363,8 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         if (Creatures is not null && IsInstanceValid(Creatures))
             Creatures.ProcessMode = ProcessModeEnum.Disabled;
         Network!.AttachClient(this, _contentView, transport, session, syncClient, remoteEndpoint);
+        Chat?.Bind(Network);
+        Scoreboard?.Bind(Network);
     }
 
     /// <summary>Ours: spawns a floating item received from a multiplayer server.</summary>
@@ -462,7 +484,18 @@ public partial class WorldView : Node3D, IDebugConsoleHost
             consoleOpen: DebugConsole.IsOpen,
             beaconDialogOpen: Player.BeaconDialogOpen,
             isDead: Player.IsDead,
-            inputLocked: Player.InputLocked);
+            inputLocked: Player.InputLocked,
+            chatOpen: Chat?.IsInputOpen == true);
+
+    bool CanShowScoreboard() =>
+        Network is { IsMultiplayer: true } &&
+        Player is not null && IsInstanceValid(Player) &&
+        !DebugConsole.IsOpen &&
+        Chat?.IsInputOpen != true &&
+        !_windows.IsOpen &&
+        !MenusOpen &&
+        !Player.BeaconDialogOpen &&
+        !Player.InputLocked;
 
     /// <summary>Takes the mouse back for looking once the last menu closed (and no window or dialog wants it).</summary>
     void Recapture() => Callable.From(() =>
