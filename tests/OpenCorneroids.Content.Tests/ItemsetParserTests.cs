@@ -219,4 +219,25 @@ public class ItemsetParserTests
         Assert.Empty(diagnostics);
         Assert.Equal(new ItemsetHeader("Mini", "Tests", "MiniItemset", 3, "miniblocks", "minisprites"), header);
     }
+
+    [Fact]
+    public void NonFiniteFloatValues_ReportBadNumberAndUseFallback()
+    {
+        var diagnostics = new DiagnosticBag();
+        var xml = MiniItemset.Xml()
+            .Replace("<mass>0.2</mass>", "<mass>NaN</mass>")
+            .Replace("<speed>50</speed>", "<speed>Infinity</speed>")
+            .Replace("<ricochetAngle>0.7854</ricochetAngle>", "<ricochetAngle>1e40</ricochetAngle>")
+            .Replace("<radius>5</radius>", "<radius>-Infinity</radius>")
+            .Replace("""<size w="0.05" h="0.5" d="0.05" />""", """<size w="NaN" h="Infinity" d="0.05" />""");
+
+        var set = Parse(xml, diagnostics);
+
+        Assert.Equal(0f, set.ItemsById[4].Block?.Mass);
+        Assert.Equal(LightDef.DefaultRadius, set.ItemsById[4].Get<LightComponent>()?.Light.Radius);
+        Assert.Equal(0f, set.Projectiles[1].Speed);
+        Assert.Equal(0f, set.Projectiles[1].RicochetAngle);
+        Assert.Equal(new Vector3(0f, 0f, 0.05f), set.Projectiles[1].Size);
+        Assert.Equal(6, diagnostics.Count(d => d.Code == Codes.BadNumber && d.Severity == Severity.Warning));
+    }
 }
