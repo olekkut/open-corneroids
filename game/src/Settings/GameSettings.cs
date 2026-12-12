@@ -25,6 +25,7 @@ public static class GameSettings
 
     static bool _loading;
     static bool _hooked;
+    static int _suppressConfigWrites;
 
     /// <summary>Where config files live: the user data folder.</summary>
     public static string Folder => ProjectSettings.GlobalizePath("user://");
@@ -69,7 +70,7 @@ public static class GameSettings
         Cvars.Changed += (cvar, _) =>
         {
             if (_loading) return;
-            _applyBatcher.OnCvarChanged(cvar, WriteUserConfigOrWarn, ApplyVSync, ApplyWindowMode);
+            _applyBatcher.OnCvarChanged(cvar, WriteUserConfigOrWarn, ApplyVSync, ApplyWindowMode, allowConfigWrite: _suppressConfigWrites == 0);
         };
     }
 
@@ -78,6 +79,27 @@ public static class GameSettings
     /// </summary>
     public static void Batch(Action changes) =>
         _applyBatcher.RunBatched(changes, WriteUserConfigOrWarn, ApplyVSync, ApplyWindowMode);
+
+    /// <summary>
+    /// Applies live in-memory preference changes without immediately writing <c>config.cfg</c> (for continuous
+    /// controls such as sliders that flush once when interaction ends or the dialog closes).
+    /// </summary>
+    public static void UpdateWithoutSaving(Action changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        _suppressConfigWrites++;
+        try
+        {
+            changes();
+        }
+        finally
+        {
+            _suppressConfigWrites--;
+        }
+    }
+
+    /// <summary>Writes <c>config.cfg</c> and logs a warning if the file could not be written.</summary>
+    public static void FlushUserConfig() => WriteUserConfigOrWarn();
 
     static void WriteUserConfigOrWarn()
     {

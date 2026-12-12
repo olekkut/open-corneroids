@@ -1,6 +1,7 @@
 using System.Globalization;
 using Godot;
 using OpenCorneroids.Game.Settings;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Settings;
 using Rules = OpenCorneroids.Simulation.Settings.Cvars;
 
@@ -171,8 +172,19 @@ public static partial class OptionsMenu
         var sensitivity = new HBoxContainer();
         sensitivity.AddThemeConstantOverride("separation", 16);
         sensitivity.AddChild(ClassicUi.Label("Mouse sensitivity:", 16));
+        var sensitivityFlush = new DeferredConfigFlush();
         var slider = ClassicSlider.Create(0, 3, 0.01, Cvars.Float(Rules.Sensitivity), 180, v => v.ToString("0.00", CultureInfo.InvariantCulture));
-        slider.ValueChanged += v => Cvars.Set(Rules.Sensitivity, Math.Truncate(v * 100) / 100);
+        slider.ValueChanged += v =>
+        {
+            double rounded = Math.Truncate(v * 100) / 100;
+            bool changed = Math.Abs(Cvars.Get(Rules.Sensitivity) - rounded) > 1e-9;
+            if (!changed) return;
+            GameSettings.UpdateWithoutSaving(() => Cvars.Set(Rules.Sensitivity, rounded));
+            sensitivityFlush.RecordLiveUpdate(valueChanged: true);
+        };
+        void FlushSensitivity() => sensitivityFlush.Flush(GameSettings.FlushUserConfig);
+        slider.ValueCommitted += FlushSensitivity;
+        page.Closed += FlushSensitivity;
         sensitivity.AddChild(slider);
         page.Body.AddChild(sensitivity);
 

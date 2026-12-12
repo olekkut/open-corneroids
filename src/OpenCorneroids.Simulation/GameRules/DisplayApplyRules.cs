@@ -46,9 +46,9 @@ public sealed class SettingsApplyBatcher
     bool _vsyncDirty;
     bool _windowModeDirty;
 
-    public void OnCvarChanged(Cvar cvar, Action writeConfig, Action applyVSync, Action applyWindowMode)
+    public void OnCvarChanged(Cvar cvar, Action writeConfig, Action applyVSync, Action applyWindowMode, bool allowConfigWrite = true)
     {
-        bool write = cvar.Flags.HasFlag(CvarFlags.User);
+        bool write = allowConfigWrite && cvar.Flags.HasFlag(CvarFlags.User);
         var plan = DisplayApplyRules.ForChangedCvar(cvar);
         if (_depth > 0)
         {

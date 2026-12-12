@@ -124,6 +124,8 @@ public partial class ClassicSlider : HBoxContainer
     Func<double, string> _format = InvariantParsing.FormatSliderValue;
 
     public event Action<double>? ValueChanged;
+    /// <summary>Raised when a slider drag finishes or a step button is clicked, for flushing disk writes once.</summary>
+    public event Action? ValueCommitted;
 
     public double Value
     {
@@ -163,13 +165,22 @@ public partial class ClassicSlider : HBoxContainer
         s._value = ClassicUi.Label(s._format(value), 15);
         s._value.HorizontalAlignment = HorizontalAlignment.Center;
         field.AddChild(s._value);
-        less.Pressed += () => s._slider.Value -= Math.Max(step, (max - min) / 50);
-        more.Pressed += () => s._slider.Value += Math.Max(step, (max - min) / 50);
+        less.Pressed += () =>
+        {
+            s._slider.Value -= Math.Max(step, (max - min) / 50);
+            s.ValueCommitted?.Invoke();
+        };
+        more.Pressed += () =>
+        {
+            s._slider.Value += Math.Max(step, (max - min) / 50);
+            s.ValueCommitted?.Invoke();
+        };
         s._slider.ValueChanged += v =>
         {
             s._value.Text = s._format(v);
             s.ValueChanged?.Invoke(v);
         };
+        s._slider.DragEnded += _ => s.ValueCommitted?.Invoke();
         s.AddChild(less);
         s.AddChild(s._slider);
         s.AddChild(more);
