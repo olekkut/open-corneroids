@@ -1576,24 +1576,37 @@ public partial class WorldView : Node3D, IDebugConsoleHost
 
     public bool PilotFirstShip(FlyCamera.PilotView view)
     {
-        if (Grids.Ships.Count == 0)
+        if (!Grids.Ships.Any(static s => !s.IsAsteroid))
         {
             GD.PushWarning("--pilot: there is no ship (use --demo-ship --launch)");
             return false;
         }
-        var ship = Grids.Ships[0];
-        var palette = ship.Palette;
-        Vector3I? console = ship.Blocks().Where(b => palette.Item(b.Block).Get<ConsoleComponent>() is not null).Select(b => (Vector3I?)b.Cell).FirstOrDefault()
-                            ?? ship.Objects.Where(o => palette.Item(o.Block).Get<ConsoleComponent>() is not null).OrderBy(o => o.Id)
-                                .Select(o => (Vector3I?)o.Origin.ToGodot()).FirstOrDefault();
+        var chosen = PilotShipSelector.PickFirstPilotable(Grids.Ships, static s => s.IsAsteroid, PoweredConsolesOf);
         Player.View = view;
-        if (console is not { } cell || !Player.Sit(ship, cell))
+        if (chosen is not { } pick || !Player.Sit(pick.Ship, pick.ConsoleCell))
         {
-            GD.PushWarning($"--pilot: {ship.Name} has no powered console");
+            GD.PushWarning("--pilot: no ship has a powered console");
             return false;
         }
-        GD.Print($"--pilot: piloting {ship.Name} from its console at {cell}, {view} view");
+        GD.Print($"--pilot: piloting {pick.Ship.Name} from its console at {pick.ConsoleCell}, {view} view");
         return true;
+    }
+
+    static IEnumerable<Vector3I> PoweredConsolesOf(ShipGrid ship)
+    {
+        var palette = ship.Palette;
+        foreach (var (cell, block) in ship.Blocks())
+        {
+            if (palette.Item(block).Get<ConsoleComponent>() is not null &&
+                ship.Systems.IsBlockActive(new BlockTarget(ship, cell, null)))
+                yield return cell;
+        }
+        foreach (var obj in ship.Objects.OrderBy(o => o.Id))
+        {
+            if (palette.Item(obj.Block).Get<ConsoleComponent>() is not null &&
+                ship.Systems.IsBlockActive(new BlockTarget(ship, obj.Origin.ToGodot(), obj)))
+                yield return obj.Origin.ToGodot();
+        }
     }
 
     static (Vector3I Cell, ushort Block)? FindFirstBlock(BlockGrid grid, Func<ushort, bool> match)
