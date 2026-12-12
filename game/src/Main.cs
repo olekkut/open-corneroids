@@ -7,6 +7,7 @@ using OpenCorneroids.Game.Persistence;
 using OpenCorneroids.Game.Player;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Persistence;
 
 namespace OpenCorneroids.Game;
@@ -18,6 +19,7 @@ namespace OpenCorneroids.Game;
 public partial class Main : Node
 {
     GameArgs _args = null!;
+    TimedRunPolicy _timedPolicy;
     ContentLibrary _library = null!;
     IReadOnlyList<string> _roots = [];
     Node? _screen;
@@ -36,6 +38,7 @@ public partial class Main : Node
     public override void _Ready()
     {
         _args = GameArgs.Parse(OS.GetCmdlineUserArgs());
+        _timedPolicy = TimedRunPolicy.From(_args.Frames, _args.Seconds, _args.ScreenshotPath, _args.QuitAfterSave, _args.RecordDir);
         GameInput.Register();
         Settings.GameSettings.Load();
         // Closing the window must save first; _Notification accepts the quit once that is done.
@@ -50,7 +53,7 @@ public partial class Main : Node
         GD.Print($"BYOA roots: {string.Join("; ", _roots)}; {_library.Packs.Count} packs, {_library.Itemsets.Count} itemsets");
         GD.Print($"Worlds folder: {WorldSaves.Folder}");
 
-        bool immediateQuit = _args.QuitAfterSave && _args.Frames is null && _args.Seconds is null;
+        bool immediateQuit = _timedPolicy.ImmediateSaveAndQuit;
         WorldView? world = null;
         if (_args.Load is { } name)
         {
@@ -123,9 +126,6 @@ public partial class Main : Node
     double _nextRecord = 0.3;
     int _recorded;
 
-    /// <summary>Frame of a <c>--screenshot</c> when <c>--frames</c> does not say.</summary>
-    const int DefaultScreenshotFrame = 240;
-
     public override void _ExitTree()
     {
         if (_loadingWorld is { } pending && GodotObject.IsInstanceValid(pending))
@@ -139,27 +139,23 @@ public partial class Main : Node
 
     public override void _Process(double delta)
     {
-        // --screenshot: let the screen (menu or world) render for a few seconds (--frames), save what's on screen, quit.
-        // --quit-after-save with --frames: run the world that long, then save it and quit.
-        bool timed = _args.Frames is not null || _args.Seconds is not null;
-        bool deferredSave = _args.QuitAfterSave && timed;
-        if (_timedDone || _screen is null or LoadingScreen || (_args.ScreenshotPath is null && !deferredSave) || (_args.QuitAfterSave && !deferredSave)) return;
-        int target = _args.Frames ?? DefaultScreenshotFrame;
-        // Skip the loading hitch: measure from frame 60, or from a quarter of the way for a short run.
-        int measureFrom = _args.Seconds is null ? Math.Min(60, target / 4) : 60;
+        // --screenshot / --quit-after-save / standalone --seconds, --frames or --record: run until due, then act and quit.
+        if (_timedDone || !_timedPolicy.ShouldTick || _screen is null or LoadingScreen) return;
+        int measureFrom = _timedPolicy.MeasureFromFrame;
         if (++_worldFrames == measureFrom)
         {
             _measureStartMs = Time.GetTicksMsec();
             PerfMonitor.Timers.ResetRun();
         }
         _worldSeconds += Math.Min(Math.Max(0, delta), ShipPhysics.MaxFrame);
-        if (_args.RecordDir is { } record && _worldSeconds >= _nextRecord)
+        if (_timedPolicy.ShouldRecord && _args.RecordDir is { } record && _worldSeconds >= _nextRecord)
         {
             System.IO.Directory.CreateDirectory(record);
-            GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(record, $"frame_{_recorded++:0000}.png"));
+            if (GetViewport().GetTexture()?.GetImage() is { } frame)
+                frame.SavePng(System.IO.Path.Combine(record, $"frame_{_recorded++:0000}.png"));
             _nextRecord = _worldSeconds + 1.0 / 15;
         }
-        if (_args.Seconds is { } due ? _worldSeconds < due : _worldFrames != target) return;
+        if (!_timedPolicy.IsDue(_worldFrames, _worldSeconds)) return;
         var seconds = (Time.GetTicksMsec() - _measureStartMs) / 1000.0;
         int measured = _worldFrames - measureFrom;
         if (seconds > 0 && measured > 0)
@@ -169,7 +165,14 @@ public partial class Main : Node
         }
         var moment = FormattableString.Invariant($"frame {_worldFrames}, {_worldSeconds:0.###} s");
         _timedDone = true;
-        if (deferredSave)
+        if (_timedPolicy.ShouldScreenshot && _args.ScreenshotPath is { } screenshotPath)
+        {
+            GD.Print($"Taking the screenshot at {moment}");
+            var image = GetViewport().GetTexture()?.GetImage();
+            var error = image is not null ? image.SavePng(screenshotPath) : Error.Unavailable;
+            GD.Print(error == Error.Ok ? $"Screenshot saved to {screenshotPath}" : $"Screenshot failed: {error}");
+        }
+        if (_timedPolicy.ShouldSave)
         {
             string? saveError = _screen is WorldView world
                 ? world.HoldSaves ? "the load is waiting for a confirmation" : world.Save()
@@ -178,10 +181,9 @@ public partial class Main : Node
             GetTree().Quit(saveError is null ? 0 : 1);
             return;
         }
-        GD.Print($"Taking the screenshot at {moment}");
-        var error = GetViewport().GetTexture().GetImage().SavePng(_args.ScreenshotPath!);
-        GD.Print(error == Error.Ok ? $"Screenshot saved to {_args.ScreenshotPath}" : $"Screenshot failed: {error}");
-        GetTree().Quit();
+        if (!_timedPolicy.ShouldScreenshot)
+            GD.Print($"Timed run complete at {moment}; quitting");
+        GetTree().Quit(0);
     }
 
     ItemsetEntry? PickItemset(string choice, out string? problem)
@@ -285,9 +287,9 @@ public partial class Main : Node
     {
         if (_hooksApplied) return;
         _hooksApplied = true;
-        // A screenshot run takes no input: stray mouse or wheel events reaching the window would change the selection
+        // A timed/screenshot run takes no input: stray mouse or wheel events reaching the window would change the selection
         // or the view, and two runs with the same arguments would differ.
-        if (_args.ScreenshotPath is not null || (_args.QuitAfterSave && (_args.Frames is not null || _args.Seconds is not null))) world.Player.InputLocked = true;
+        if (_timedPolicy.ShouldLockInput) world.Player.InputLocked = true;
         if (_args.DebugHud) world.Player.DebugHud = true;
         if (_args.Orientation is { } orientation) world.Player.Mode.Orientation = Simulation.Shapes.Orientation.FromIndex(orientation);
         if (_args.Launch) world.LaunchConsole();
