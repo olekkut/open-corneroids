@@ -816,7 +816,7 @@ public static class CorneroidsWrlReader
         }
         else
         {
-            yaw = MathF.Atan2(-2f * (y * z - w * x), 1f - 2f * (y * y + z * z));
+            yaw = MathF.Atan2(2f * (w * y - x * z), 1f - 2f * (y * y + z * z));
             roll = 0f;
         }
         return (pitch, yaw, roll);
