@@ -78,6 +78,17 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     string _packId = "";
     Vector3 _eye;
     readonly ShipPhysics _shipPhysics = new();
+    /// <summary>Cached door callbacks: stepped every frame at world level so doors keep moving while the player is dead.</summary>
+    readonly Func<BlockGrid, Func<Vector3I, bool>, bool> _doorBlocked;
+    readonly Action<WorldObject> _doorRefused;
+    bool _doorCheckBody;
+    Vector3 _doorEye;
+
+    public WorldView()
+    {
+        _doorBlocked = (grid, cells) => _doorCheckBody && PlayerMotor.BodyOverlaps(grid, _doorEye, cells);
+        _doorRefused = door => _hud.Flash($"{Grids.Palette.Item(door.Block).Name} can't close: you are in the way", warning: true);
+    }
     /// <summary>Where <see cref="DemoShip"/> put its console, for <c>--launch</c>.</summary>
     Vector3I? _demoConsole;
 
@@ -406,6 +417,16 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         }
         using (PerfMonitor.Measure(PerfMonitor.Ships))
             _shipPhysics.Advance(delta, Grids, Player.PilotShip, Player.PilotControls((float)delta));
+        DoorTickRules.StepWorldDoors((float)delta, Player.IsDead, Player.PilotShip is not null, StepAllDoors);
+    }
+
+    void StepAllDoors(float dt, bool checkBody)
+    {
+        _doorCheckBody = checkBody;
+        if (checkBody) _doorEye = Player.GlobalPosition;
+        Grids.World.StepDoors(dt, _doorBlocked, _doorRefused);
+        var ships = Grids.Ships;
+        for (int i = 0; i < ships.Count; i++) ships[i].StepDoors(dt, _doorBlocked, _doorRefused);
     }
 
     /// <summary>

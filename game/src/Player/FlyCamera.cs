@@ -223,11 +223,6 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// <summary>The block and orientation <see cref="_ghostModel"/>'s mesh was built for; rebuilt only when they change,
     /// not every time the aim moves (the mesh sits at origin zero and is moved).</summary>
     (ushort Block, Orientation Orientation)? _ghostMeshFor;
-    /// <summary>The door callbacks, made once: <see cref="BlockGrid.StepDoors"/> runs every frame for every grid.
-    /// <see cref="_doorBlocked"/> checks the body at <see cref="_doorEye"/>, set just before the doors step.</summary>
-    readonly Action<WorldObject> _doorRefused;
-    readonly Func<BlockGrid, Func<Vector3I, bool>, bool> _doorBlocked;
-    Vector3 _doorEye;
 
     /// <summary>Pilot's top speed request in flight-assistant mode, m/s; Shift multiplies it by <see cref="PilotBoost"/>. Ours, tunable.</summary>
     public const float PilotSpeed = 30f;
@@ -320,11 +315,6 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     /// <summary>Inertial dampeners: in flight-assistant mode, also brings the ship to rest when nothing is asked. G toggles.</summary>
     public bool Dampeners { get; set; } = true;
 
-    public FlyCamera()
-    {
-        _doorRefused = door => _hud.Flash($"{_grids.Palette.Item(door.Block).Name} can't close: you are in the way", warning: true);
-        _doorBlocked = (grid, cells) => PlayerMotor.BodyOverlaps(grid, _doorEye, cells);
-    }
     bool _hasTarget;
     bool _primaryHeld;
     BlockTarget _target;
@@ -1647,11 +1637,6 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         HurtByImpact();
         if (UpdateDeath(delta)) return;
 
-        _doorEye = GlobalPosition;
-        _grids.World.StepDoors((float)delta, _doorBlocked, _doorRefused);
-        var ships = _grids.Ships;
-        for (int i = 0; i < ships.Count; i++) ships[i].StepDoors((float)delta, _doorBlocked, _doorRefused);
-
         if (PinnedAim is { } pin)
         {
             (_hasTarget, _aim) = (TargetLiveness.IsAimLive(true, pin.Grid, IsGridLive, g => g.IsSolid(pin.Hit)), pin);
@@ -1740,11 +1725,6 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         var seat = _seat!;
         var ship = seat.Ship;
         FollowShip();
-        // Far outside every grid: the seated body blocks no door.
-        _doorEye = new Vector3(-1e5f, -1e5f, -1e5f);
-        _grids.World.StepDoors((float)delta, _doorBlocked, _doorRefused);
-        var ships = _grids.Ships;
-        for (int i = 0; i < ships.Count; i++) ships[i].StepDoors((float)delta, _doorBlocked, _doorRefused);
         _mode.Update(delta, null, drilling: false);
 
         if (!WindowOpen && _mode.Shots is { } shots)
