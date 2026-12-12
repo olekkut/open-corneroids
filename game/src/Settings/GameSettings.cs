@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Settings;
 
 namespace OpenCorneroids.Game.Settings;
@@ -20,14 +21,11 @@ public static class GameSettings
 
     public static CvarStore Cvars { get; } = new();
 
-    static readonly Cvar[] DisplayCvars =
-    [
-        Simulation.Settings.Cvars.Fullscreen, Simulation.Settings.Cvars.ResolutionWidth,
-        Simulation.Settings.Cvars.ResolutionHeight, Simulation.Settings.Cvars.VSync,
-    ];
+    static readonly SettingsApplyBatcher _applyBatcher = new();
 
     static bool _loading;
     static bool _hooked;
+    static int _suppressConfigWrites;
 
     /// <summary>Where config files live: the user data folder.</summary>
     public static string Folder => ProjectSettings.GlobalizePath("user://");
@@ -62,16 +60,50 @@ public static class GameSettings
                 _loading = false;
             }
         }
-        // The project's own window settings stand until the player changes the display (keeps test runs windowed).
-        if (DisplayCvars.Any(c => !Cvars.IsDefault(c))) ApplyDisplay();
+        // The project's own window settings stand until the player changes the display (keeps test runs windowed);
+        // toggling V-Sync alone only updates V-Sync without un-maximizing or resizing the window.
+        var startupDisplay = DisplayApplyRules.ForStartup(Cvars);
+        if (startupDisplay.ApplyVSync) ApplyVSync();
+        if (startupDisplay.ApplyWindowMode) ApplyWindowMode();
         if (_hooked) return;
         _hooked = true;
         Cvars.Changed += (cvar, _) =>
         {
             if (_loading) return;
-            if (cvar.Flags.HasFlag(CvarFlags.User) && WriteUserConfig() is { } error) GD.PushWarning(error);
-            if (DisplayCvars.Contains(cvar)) ApplyDisplay();
+            _applyBatcher.OnCvarChanged(cvar, WriteUserConfigOrWarn, ApplyVSync, ApplyWindowMode, allowConfigWrite: _suppressConfigWrites == 0);
         };
+    }
+
+    /// <summary>
+    /// Runs a group of preference changes so <c>config.cfg</c> is written and display updates apply at most once.
+    /// </summary>
+    public static void Batch(Action changes) =>
+        _applyBatcher.RunBatched(changes, WriteUserConfigOrWarn, ApplyVSync, ApplyWindowMode);
+
+    /// <summary>
+    /// Applies live in-memory preference changes without immediately writing <c>config.cfg</c> (for continuous
+    /// controls such as sliders that flush once when interaction ends or the dialog closes).
+    /// </summary>
+    public static void UpdateWithoutSaving(Action changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        _suppressConfigWrites++;
+        try
+        {
+            changes();
+        }
+        finally
+        {
+            _suppressConfigWrites--;
+        }
+    }
+
+    /// <summary>Writes <c>config.cfg</c> and logs a warning if the file could not be written.</summary>
+    public static void FlushUserConfig() => WriteUserConfigOrWarn();
+
+    static void WriteUserConfigOrWarn()
+    {
+        if (WriteUserConfig() is { } error) GD.PushWarning(error);
     }
 
     /// <summary>Writes the changed preferences to <c>config.cfg</c>; null, or what went wrong.</summary>
@@ -116,12 +148,25 @@ public static class GameSettings
 
     /// <summary>
     /// Applies the display preferences: full screen or a window of <c>cl_resolution_width</c> × <c>cl_resolution_height</c>
-    /// (the desktop's when 0), and V-Sync. Called at start and when one of them changes.
+    /// (the desktop's when 0), and V-Sync.
     /// </summary>
     public static void ApplyDisplay()
     {
+        ApplyVSync();
+        ApplyWindowMode();
+    }
+
+    /// <summary>Applies <c>cl_vsync</c> without changing the window mode or size.</summary>
+    public static void ApplyVSync()
+    {
         if (DisplayServer.GetName() == "headless") return;
         DisplayServer.WindowSetVsyncMode(Cvars.Bool(Simulation.Settings.Cvars.VSync) ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+    }
+
+    /// <summary>Applies fullscreen or windowed resolution and centering.</summary>
+    public static void ApplyWindowMode()
+    {
+        if (DisplayServer.GetName() == "headless") return;
         int w = Cvars.Int(Simulation.Settings.Cvars.ResolutionWidth), h = Cvars.Int(Simulation.Settings.Cvars.ResolutionHeight);
         if (Cvars.Bool(Simulation.Settings.Cvars.Fullscreen))
         {
@@ -153,7 +198,7 @@ public static class GameSettings
         if (!name.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase)) name += ".cfg";
         var folder = Path.GetFullPath(Folder);
         var path = Path.GetFullPath(Path.Combine(folder, name));
-        if (!path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        if (!PathComparisonRules.IsInsideDirectory(folder, path))
         {
             error = $"'{name}' is outside the config folder ({folder})";
             return false;

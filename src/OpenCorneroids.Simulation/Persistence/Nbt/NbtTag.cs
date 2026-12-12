@@ -79,7 +79,7 @@ public sealed class NbtFloat : NbtTag
     public NbtFloat(float value) => Value = value;
     public NbtFloat(string name, float value) : base(name) => Value = value;
 
-    public override string ToString() => $"TAG_Float(\"{Name}\"): {Value}";
+    public override string ToString() => FormattableString.Invariant($"TAG_Float(\"{Name}\"): {Value}");
 }
 
 public sealed class NbtDouble : NbtTag
@@ -92,7 +92,7 @@ public sealed class NbtDouble : NbtTag
     public NbtDouble(double value) => Value = value;
     public NbtDouble(string name, double value) : base(name) => Value = value;
 
-    public override string ToString() => $"TAG_Double(\"{Name}\"): {Value}";
+    public override string ToString() => FormattableString.Invariant($"TAG_Double(\"{Name}\"): {Value}");
 }
 
 public sealed class NbtByteArray : NbtTag

@@ -223,5 +223,28 @@ public class ThrustAllocatorTests
         var throttles = ThrustAllocator.Allocate(rear, Vector3.Zero, new Vector3(0, 0, 3360), Vector3.Zero, 1);
         AssertThrottles([1, 0.6f], throttles);
     }
+
+    [Fact]
+    public void Wrench_NonFiniteThrusterPositionAtZeroThrottle_ReturnsFiniteTorque()
+    {
+        ThrusterMount[] thrusters =
+        [
+            new(new Vector3(2, 0, 0), Vector3.UnitZ, 100),
+            new(new Vector3(float.NaN, 0, 0), Vector3.UnitZ, 100),
+            new(new Vector3(float.PositiveInfinity, 0, 0), Vector3.UnitZ, 100),
+        ];
+
+        var (forceZero, torqueZero) = ThrustAllocator.Wrench(thrusters, Vector3.Zero, [1f, 0f, 0f]);
+        Assert.Equal(new Vector3(0, 0, 100), forceZero);
+        Assert.Equal(new Vector3(0, -200, 0), torqueZero);
+
+        var (forceActive, torqueActive) = ThrustAllocator.Wrench(thrusters, Vector3.Zero, [1f, 1f, 1f]);
+        Assert.Equal(new Vector3(0, 0, 300), forceActive);
+        Assert.Equal(new Vector3(0, -200, 0), torqueActive);
+
+        var (forceBadCom, torqueBadCom) = ThrustAllocator.Wrench([thrusters[0]], new Vector3(float.NaN, 0, 0), [1f]);
+        Assert.Equal(new Vector3(0, 0, 100), forceBadCom);
+        Assert.Equal(Vector3.Zero, torqueBadCom);
+    }
 }
 

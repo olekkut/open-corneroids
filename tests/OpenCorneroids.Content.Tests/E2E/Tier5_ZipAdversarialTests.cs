@@ -478,4 +478,27 @@ public sealed class Tier5_ZipAdversarialTests
         Assert.False(opened);
         Assert.Null(stream);
     }
+
+    [Fact]
+    public void PackScanner_DetectZip_WindowsBackslashedExe_DetectsAsGameInstall()
+    {
+        using var tree = new TempTree();
+        var zipPath = tree.At("win_install.zip");
+
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var exe = archive.CreateEntry(@"Game\Corneroids.exe");
+            using (var s = exe.Open()) s.Write([0x4D, 0x5A]);
+
+            var itemset = archive.CreateEntry(@"Game\Content\Blocksets\defaultItemset.xml");
+            using var w = new StreamWriter(itemset.Open());
+            w.Write("<itemset version=\"1\"><name>Vanilla</name><key>DefaultItemset</key></itemset>");
+        }
+
+        var bag = new DiagnosticBag();
+        var pack = PackScanner.DetectZip(zipPath, "win-install", bag);
+
+        Assert.NotNull(pack);
+        Assert.Equal(PackKind.GameInstall, pack.Kind);
+    }
 }

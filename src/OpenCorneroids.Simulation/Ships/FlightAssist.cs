@@ -60,10 +60,10 @@ public static class FlightAssist
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(mass);
         if (mass.IsMassless) return default;
-        desiredLinearVelocityLocal = Finite(desiredLinearVelocityLocal);
-        desiredAngularVelocityLocal = Finite(desiredAngularVelocityLocal);
+        desiredLinearVelocityLocal = VectorMath.FiniteOrZero(desiredLinearVelocityLocal);
+        desiredAngularVelocityLocal = VectorMath.FiniteOrZero(desiredAngularVelocityLocal);
 
-        var velocity = Finite(state.DirectionToLocal(state.LinearVelocity));
+        var velocity = VectorMath.FiniteOrZero(state.DirectionToLocal(state.LinearVelocity));
         var error = desiredLinearVelocityLocal - velocity;
         if (!dampeners)
         {
@@ -88,7 +88,7 @@ public static class FlightAssist
         }
         var acceleration = Cap(error * Positive(gains.LinearResponse), gains.MaxLinearAcceleration);
 
-        var spin = Finite(state.DirectionToLocal(state.AngularVelocity));
+        var spin = VectorMath.FiniteOrZero(state.DirectionToLocal(state.AngularVelocity));
         var angularAcceleration = Cap((desiredAngularVelocityLocal - spin) * Positive(gains.AngularResponse), gains.MaxAngularAcceleration);
 
         return new FlightCommand(acceleration * mass.Mass, MassProperties.Multiply(mass.Inertia, angularAcceleration));
@@ -102,6 +102,4 @@ public static class FlightAssist
         float length = v.Length();
         return length > max ? v * (max / length) : v;
     }
-
-    static Vector3 Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z) ? v : Vector3.Zero;
 }

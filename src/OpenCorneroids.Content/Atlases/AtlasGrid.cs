@@ -74,9 +74,10 @@ public sealed class AtlasGrid
             return null;
         }
 
-        int columns = Math.Max(1, referenceWidth / Math.Max(1, def.BlockSize));
+        int blockSize = Math.Max(1, def.BlockSize);
+        int columns = Math.Max(1, referenceWidth / blockSize);
         int cell = image.Width / columns;
-        if (referenceWidth % def.BlockSize != 0 || image.Width % columns != 0 || cell == 0 || image.Height % cell != 0)
+        if (def.BlockSize <= 0 || referenceWidth % blockSize != 0 || image.Width % columns != 0 || cell == 0 || image.Height % cell != 0)
         {
             diagnostics.Report(Severity.Warning, Codes.AtlasGridMismatch,
                 $"atlas '{def.Key}' is {image.Width}x{image.Height}, which doesn't divide into {columns} columns of blockSize {def.BlockSize}",

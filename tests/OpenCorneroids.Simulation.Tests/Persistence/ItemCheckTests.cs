@@ -184,4 +184,19 @@ public class ItemCheckTests
         Assert.Contains("7 item(s) will not fit", text);
         Assert.DoesNotContain("past the end", text);
     }
+
+    [Fact]
+    public void UnknownStackBeyondCapacity_CountsAsUnknownAndBeyondCapacity()
+    {
+        var saved = Saved([null, null, null, null, S(Unknown, 5), S(Plate, 25)]);
+
+        var problems = ItemCheck.Of(saved, Set(), inventorySlots: 4);
+
+        Assert.Equal(ItemProblems.None with
+        {
+            UnknownInventoryStacks = 1,
+            OversizedStacks = 1,
+            StacksBeyondCapacity = 2,
+        }, problems);
+    }
 }

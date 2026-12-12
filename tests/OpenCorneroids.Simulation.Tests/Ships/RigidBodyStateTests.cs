@@ -190,4 +190,20 @@ public class RigidBodyStateTests
         Assert.Equal(Vector3.Zero, nearStop.LinearVelocity);
         Assert.Equal(Vector3.Zero, nearStop.AngularVelocity);
     }
+
+    [Fact]
+    public void StepOriginal_ZeroCoastDeceleration_DoesNotSnapSlowVelocityOrSpinToZero()
+    {
+        var slowLinear = new Vector3(0.02f, 0, 0);   // below CoastLinearStop (0.025)
+        var slowSpin = new Vector3(0, 0.002f, 0);    // below CoastAngularStop (0.003)
+        var s = new RigidBodyState(Vector3.Zero, Quaternion.Identity, slowLinear, slowSpin);
+        var zeroCoast = new ShipLimits(RigidBodyState.MaxLinearSpeed, RigidBodyState.MaxAngularSpeed, 0f, 0f);
+
+        for (int i = 0; i < 60; i++)
+            s.StepOriginal(Vector3.Zero, Vector3.Zero, Cube, Frame, thrustersFiring: false, zeroCoast);
+
+        AssertClose(slowLinear, s.LinearVelocity, 1e-6f);
+        AssertClose(slowSpin, s.AngularVelocity, 1e-6f);
+        AssertClose(slowLinear, s.Position, 1e-4f);
+    }
 }

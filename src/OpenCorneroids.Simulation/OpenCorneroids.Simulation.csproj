@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Game rules (inventory, crafting, mining, collision, saves), Godot-free so they can be unit-tested.
-       Referenced by the Godot project, so it targets net8.0 like GodotSharp 4.7.2. -->
+       Referenced by the Godot project, so it targets net10.0 like GodotSharp 4.8. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>OpenCorneroids.Simulation</RootNamespace>
   </PropertyGroup>
 
@@ -13,7 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.14" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

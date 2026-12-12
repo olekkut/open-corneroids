@@ -196,6 +196,9 @@ public sealed record WorldSnapshot(
     public const int AirBlockId = -1;
 
     public static int CellIndex(int size, int x, int y, int z) => (z * size + y) * size + x;
+
+    internal static bool InGrid(Int3 cell, int size) =>
+        cell.X >= 0 && cell.Y >= 0 && cell.Z >= 0 && cell.X < size && cell.Y < size && cell.Z < size;
 }
 
 /// <summary>What a world list needs, read without decompressing the cells.</summary>

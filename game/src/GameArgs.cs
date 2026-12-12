@@ -1,3 +1,4 @@
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 
 namespace OpenCorneroids.Game;
@@ -31,7 +32,7 @@ public sealed class GameArgs
     /// <summary>A window to open once the world has loaded ("inventory", "crafting", "console", "power", "help", or "debug"), so screenshots can show it.</summary>
     public string? Open { get; private set; }
 
-    /// <summary>A main-menu page to open at start ("choose", "create", "options", "gameplay", "graphics", "controls"), for screenshots.</summary>
+    /// <summary>A main-menu page to open at start ("choose", "create", "multiplayer", "join", "host", "options", "gameplay", "graphics", "controls", "network", "sounds"), for screenshots.</summary>
     public string? Menu { get; private set; }
 
     /// <summary>Debug console commands executed once the world has loaded (<c>--console="mode creative;speed 3;tp 64 80 100"</c>).</summary>
@@ -141,6 +142,24 @@ public sealed class GameArgs
     /// so the moment does not depend on the machine's frame rate. Wins over <see cref="Frames"/>.</summary>
     public float? Seconds { get; private set; }
 
+    /// <summary>Ours: start a listen server when launching a world (<c>--host</c> or <c>--host=&lt;port&gt;</c>).</summary>
+    public bool Host { get; private set; }
+
+    /// <summary>Ours: optional UDP listen port override from <c>--host=&lt;port&gt;</c> (defaults to <c>sv_port</c>, 25712).</summary>
+    public int? HostPort { get; private set; }
+
+    /// <summary>Ours: remote server address from <c>--connect=&lt;addr[:port]&gt;</c>.</summary>
+    public string? ConnectHost { get; private set; }
+
+    /// <summary>Ours: remote server UDP port from <c>--connect=&lt;addr[:port]&gt;</c> (defaults to 25712).</summary>
+    public int ConnectPort { get; private set; } = NetEndpointParser.DefaultPort;
+
+    /// <summary>Ours: multiplayer player name override from <c>--name=&lt;player&gt;</c>.</summary>
+    public string? PlayerName { get; private set; }
+
+    /// <summary>Ours: run as a headless dedicated multiplayer server (<c>--server</c>).</summary>
+    public bool DedicatedServer { get; private set; }
+
     public static GameArgs Parse(IEnumerable<string> args)
     {
         var parsed = new GameArgs();
@@ -149,10 +168,16 @@ public sealed class GameArgs
             var (name, value) = arg.Split('=', 2) is [var n, var v] ? (n, v) : (arg, "");
             switch (name)
             {
-                case "--byoa-dir": parsed.ByoaDir = value; break;
+                case "--byoa-dir":
+                    if (CliArgRules.TryRequireValue(name, value, out var byoaDir, out var byoaWarn)) parsed.ByoaDir = byoaDir;
+                    else Godot.GD.PushWarning(byoaWarn);
+                    break;
                 case "--itemset": parsed.Itemset = value.Length > 0 ? value : "auto"; break;
                 case "--textures": parsed.TexturePacks.AddRange(value.Split(',', StringSplitOptions.RemoveEmptyEntries)); break;
-                case "--screenshot": parsed.ScreenshotPath = value; break;
+                case "--screenshot":
+                    if (CliArgRules.TryRequireValue(name, value, out var screenshotPath, out var screenshotWarn)) parsed.ScreenshotPath = screenshotPath;
+                    else Godot.GD.PushWarning(screenshotWarn);
+                    break;
                 case "--showcase": parsed.Showcase = parsed.Creative = true; break;
                 case "--creative": parsed.Creative = true; break;
                 case "--open": parsed.Open = value.ToLowerInvariant(); break;
@@ -169,9 +194,15 @@ public sealed class GameArgs
                 case "--bind-camera": parsed.BindCamera = true; break;
                 case "--give": parsed.Give.AddRange(ParseGive(value)); break;
                 case "--drop": parsed.Drop.AddRange(ParseGive(value)); break;
-                case "--record": parsed.RecordDir = value; break;
+                case "--record":
+                    if (CliArgRules.TryRequireValue(name, value, out var recordDir, out var recordWarn)) parsed.RecordDir = recordDir;
+                    else Godot.GD.PushWarning(recordWarn);
+                    break;
                 case "--new-world": parsed.NewWorld = value; break;
-                case "--load": parsed.Load = value; break;
+                case "--load":
+                    if (CliArgRules.TryRequireValue(name, value, out var loadName, out var loadWarn)) parsed.Load = loadName;
+                    else Godot.GD.PushWarning(loadWarn);
+                    break;
                 case "--quit-after-save": parsed.QuitAfterSave = true; break;
                 case "--open-doors": parsed.OpenDoors = true; break;
                 case "--place": parsed.Place = true; break;
@@ -207,7 +238,7 @@ public sealed class GameArgs
                     else Godot.GD.PushWarning($"--hold: '{value}' is not action[+action...]:seconds");
                     break;
                 case "--frames":
-                    if (int.TryParse(value, out var frames) && frames > 0) parsed.Frames = frames;
+                    if (InvariantParsing.TryParseInt(value, out var frames) && frames > 0) parsed.Frames = frames;
                     else Godot.GD.PushWarning($"--frames: '{value}' is not a positive whole number");
                     break;
                 case "--seconds":
@@ -217,11 +248,11 @@ public sealed class GameArgs
                     else Godot.GD.PushWarning($"--seconds: '{value}' is not a positive number of seconds");
                     break;
                 case "--preview-ship":
-                    if (int.TryParse(value, out var previewShip)) parsed.PreviewShip = previewShip;
+                    if (InvariantParsing.TryParseInt(value, out var previewShip)) parsed.PreviewShip = previewShip;
                     else Godot.GD.PushWarning($"--preview-ship: '{value}' is not an item id");
                     break;
                 case "--place-on-ship":
-                    if (int.TryParse(value, out var placeOnShip)) parsed.PlaceOnShip = placeOnShip;
+                    if (InvariantParsing.TryParseInt(value, out var placeOnShip)) parsed.PlaceOnShip = placeOnShip;
                     else Godot.GD.PushWarning($"--place-on-ship: '{value}' is not an item id");
                     break;
                 case "--texture-mapping":
@@ -230,30 +261,65 @@ public sealed class GameArgs
                     else Godot.GD.PushWarning($"--texture-mapping: '{value}' is not stretch or tile");
                     break;
                 case "--orientation":
-                    if (int.TryParse(value, out var orientation) && Simulation.Shapes.Orientation.IsValidIndex(orientation))
+                    if (InvariantParsing.TryParseInt(value, out var orientation) && Simulation.Shapes.Orientation.IsValidIndex(orientation))
                         parsed.Orientation = orientation;
                     else Godot.GD.PushWarning($"--orientation: '{value}' is not a whole number from 0 to 23");
                     break;
                 case "--preview":
-                    if (int.TryParse(value, out var preview)) parsed.Preview = preview;
+                    if (InvariantParsing.TryParseInt(value, out var preview)) parsed.Preview = preview;
                     else Godot.GD.PushWarning($"--preview: '{value}' is not an item id");
                     break;
                 case "--preview-space":
-                    if (int.TryParse(value, out var previewSpace)) parsed.PreviewSpace = previewSpace;
+                    if (InvariantParsing.TryParseInt(value, out var previewSpace)) parsed.PreviewSpace = previewSpace;
                     else Godot.GD.PushWarning($"--preview-space: '{value}' is not an item id");
                     break;
                 case "--beacon": parsed.Beacon = value; break;
                 case "--select":
-                    if (int.TryParse(value, out var select)) parsed.Select = select;
+                    if (InvariantParsing.TryParseInt(value, out var select)) parsed.Select = select;
                     else Godot.GD.PushWarning($"--select: '{value}' is not an item id");
                     break;
                 case "--focus":
-                    if (int.TryParse(value, out var focus)) parsed.Focus = focus;
+                    if (InvariantParsing.TryParseInt(value, out var focus)) parsed.Focus = focus;
                     else Godot.GD.PushWarning($"--focus: '{value}' is not an item id");
                     break;
                 case "--seed":
-                    if (int.TryParse(value, out var seed)) parsed.Seed = seed;
+                    if (InvariantParsing.TryParseInt(value, out var seed)) parsed.Seed = seed;
                     else Godot.GD.PushWarning($"--seed: '{value}' is not a whole number");
+                    break;
+                case "--host":
+                    if (value.Length == 0)
+                    {
+                        parsed.Host = true;
+                        parsed.HostPort = null;
+                    }
+                    else if (NetEndpointParser.TryParseListenPort(value, out var hostPort, out var hostPortError))
+                    {
+                        parsed.Host = true;
+                        parsed.HostPort = hostPort;
+                    }
+                    else Godot.GD.PushWarning($"--host: {hostPortError}");
+                    break;
+                case "--connect":
+                    if (NetEndpointParser.TryParse(value, NetEndpointParser.DefaultPort, out var connectHost, out var connectPort, out var connectError))
+                    {
+                        parsed.ConnectHost = connectHost;
+                        parsed.ConnectPort = connectPort;
+                    }
+                    else Godot.GD.PushWarning($"--connect: {connectError}");
+                    break;
+                case "--name":
+                    if (Simulation.Settings.Cvars.PlayerName.TryParseString(value, out var playerName, out var nameError))
+                        parsed.PlayerName = playerName;
+                    else Godot.GD.PushWarning($"--name: {nameError}");
+                    break;
+                case "--server":
+                    parsed.DedicatedServer = true;
+                    if (value.Length > 0)
+                    {
+                        if (NetEndpointParser.TryParseListenPort(value, out var serverPort, out var serverPortError))
+                            parsed.HostPort = serverPort;
+                        else Godot.GD.PushWarning($"--server: {serverPortError}");
+                    }
                     break;
             }
         }
@@ -279,7 +345,7 @@ public sealed class GameArgs
         {
             var parts = entry.Split(':', 2);
             int count = 1;
-            if (int.TryParse(parts[0], out var itemId) && (parts.Length == 1 || int.TryParse(parts[1], out count)) && count > 0)
+            if (InvariantParsing.TryParseInt(parts[0], out var itemId) && (parts.Length == 1 || InvariantParsing.TryParseInt(parts[1], out count)) && count > 0)
                 yield return (itemId, count);
             else
                 Godot.GD.PushWarning($"--give: ignoring '{entry}', expected itemId:count");

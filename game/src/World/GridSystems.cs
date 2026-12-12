@@ -178,8 +178,6 @@ public sealed class GridSystems
         return NetworkOf(target)?.IsActive == true;
     }
 
-    public bool IsCellActive(Vector3I cell) => IsBlockActive(_grid.TargetAt(cell));
-
     /// <summary>
     /// The wrench (ship-local force through the centre of mass and torque about it) the thrusters give this step. With
     /// no <paramref name="request"/> (nobody at the controls) every thruster idles.

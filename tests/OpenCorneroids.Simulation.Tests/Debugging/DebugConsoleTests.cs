@@ -110,8 +110,12 @@ public class DebugConsoleTests
             return $"Imported structure from {path}.";
         }
 
+        public string? LastExportSelector { get; private set; }
+        public string? LastExportPath { get; private set; }
         public string ExportShip(string? selector, string path)
         {
+            LastExportSelector = selector;
+            LastExportPath = path;
             if (ShipList.Count == 0) return "No ship found to export.";
             return $"Exported {ShipList[0].Name} to {path}.";
         }
@@ -197,6 +201,20 @@ public class DebugConsoleTests
 
         console.Execute("tp ship", host);
         Assert.Equal(new Vector3(40f, 54f, 60f), host.Position);
+    }
+
+    [Fact]
+    public void Teleport_RelativeOverflowToInfinity_IsRejected()
+    {
+        var console = new DebugConsole();
+        var start = new Vector3(2e38f, 0f, 0f);
+        var host = new FakeConsoleHost { Position = start };
+        console.Execute("sv_cheats 1", host);
+
+        var result = console.Execute("tp ~2e38 ~ ~", host);
+
+        Assert.True(result.IsError);
+        Assert.Equal(start, host.Position);
     }
 
     [Fact]
@@ -353,5 +371,41 @@ public class DebugConsoleTests
         var resError = console.Execute("importship invalid.sbs", host);
         Assert.True(resError.IsError);
         Assert.Contains("Failed", resError.Lines[0]);
+    }
+
+    [Fact]
+    public void ExportShip_passes_optional_selector_and_joined_path()
+    {
+        var console = new DebugConsole();
+        var host = new FakeConsoleHost();
+
+        Assert.False(console.Execute("exportship bare.sbs", host).IsError);
+        Assert.Null(host.LastExportSelector);
+        Assert.Equal("bare.sbs", host.LastExportPath);
+
+        Assert.False(console.Execute("exportship #1 my ship.sbs", host).IsError);
+        Assert.Equal("#1", host.LastExportSelector);
+        Assert.Equal("my ship.sbs", host.LastExportPath);
+
+        Assert.False(console.Execute("exportship Ship_1 out file.sbs", host).IsError);
+        Assert.Equal("Ship_1", host.LastExportSelector);
+        Assert.Equal("out file.sbs", host.LastExportPath);
+    }
+
+    [Fact]
+    public void Every_catalog_command_and_alias_is_registered()
+    {
+        var console = new DebugConsole();
+        var names = DebugConsole.Catalog
+            .Where(c => !c.Name.StartsWith('<'))
+            .SelectMany(c => new[] { c.Name }.Concat(c.Aliases));
+
+        foreach (var name in names)
+        {
+            var host = new FakeConsoleHost();
+            console.Execute("sv_cheats 1", host);
+            var res = console.Execute(name, host);
+            Assert.DoesNotContain(res.Lines, l => l.StartsWith("Unknown command", StringComparison.OrdinalIgnoreCase));
+        }
     }
 }

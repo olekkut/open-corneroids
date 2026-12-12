@@ -7,8 +7,8 @@
 [![CI](https://github.com/olekkut/open-corneroids/actions/workflows/ci.yml/badge.svg)](https://github.com/olekkut/open-corneroids/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/olekkut/open-corneroids?include_prereleases&label=release)](https://github.com/olekkut/open-corneroids/releases)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
-[![Godot](https://img.shields.io/badge/Godot-4.7.2%20.NET-478cbf.svg)](https://godotengine.org)
-[![.NET](https://img.shields.io/badge/.NET-8-512bd4.svg)](https://dotnet.microsoft.com)
+[![Godot](https://img.shields.io/badge/Godot-4.8%20.NET-478cbf.svg)](https://godotengine.org)
+[![.NET](https://img.shields.io/badge/.NET-10-512bd4.svg)](https://dotnet.microsoft.com)
 
 A remake of **[Corneroids](http://www.corneroids.com/)**, Mikko Pulkki's 2012 voxel space sandbox, in **Godot 4** and
 **C#**. Mine asteroids, craft parts, build a ship block by block, wire up its power and thrusters, and fly it through
@@ -78,15 +78,22 @@ dropped in next to them.
   original's.
 - **Saves.** Worlds save their blocks, ships in flight, console bindings, your suit and inventory, and remember which
   itemset they need.
-- **The original's menus.** The grey main menu over a flight through the stars, "Choose world" and "Create new
-  world", and Options with the original's Gameplay, Graphics and Controls pages (key rebinding included), all saved to
-  `config.cfg`; in game, Esc opens the Game menu and F1 the welcome window.
+- **The original's menus.** The grey main menu over a flight through the stars, "Choose world", "Create new
+  world", **Multiplayer**, and Options with Gameplay, Graphics, Controls (key rebinding included), **Network** and
+  Sounds, all saved to `config.cfg`; in game, Esc opens the Game menu and F1 the welcome window.
+- **Procedural sound.** The original 2012 game had no audio, so all sound effects are procedurally synthesised in code
+  (weapons, ship cannons, impacts, drilling, building, crafting, pickups, thrusters, doors, creatures, damage,
+  low-health heartbeat and UI clicks) with 3D positional playback. Sound is on by default at 80% volume and configurable
+  in **Options → Sounds** or via `cl_sound` and `cl_volume*` console settings.
+- **Multiplayer.** Server-authoritative multiplayer over UDP (ENet), supporting both listen servers (**Host & Play**)
+  and headless dedicated servers (`--server`), joining by IP address or hostname, chunked world snapshots on join,
+  live delta sync, `Enter` chat, `Tab` scoreboard, and **Options → Network**.
 - **Yours to tune.** The original game's rules are the default, and the console changes almost any of them, the way
   Source engine games do: `sv_ricochet 1`, `sv_ship_max_speed 40`, `sv_mine_time_max 0.4`, `cl_fov 90`. World rules
-  are saved with each world, preferences in `config.cfg`; `preset original` puts everything back, `exec` runs your own
-  `.cfg` presets, and cheats such as `noclip`, `god` and `give` need `sv_cheats 1`. See the
-  [guide](docs/guide.md#settings-console-variables).
-- **Tested.** The content loader and the game rules live in plain C# libraries with 1,400+ automated tests; Godot only
+  are saved with each world (and owned by the server in multiplayer), preferences in `config.cfg`; `preset original`
+  puts everything back, `exec` runs your own `.cfg` presets, and cheats such as `noclip`, `god` and `give` need
+  `sv_cheats 1`. See the [guide](docs/guide.md#settings-console-variables).
+- **Tested.** The content loader and the game rules live in plain C# libraries with 2,300+ automated tests; Godot only
   draws and takes input.
 - **Backward compatibility & modding.** Loads original 2012 Corneroids `.wrl` SQLite 3 maps seamlessly alongside native
   `.ocworld` saves, discovers and loads mod packages directly from `.zip` archives in BYOA folders without manual
@@ -113,7 +120,8 @@ Each download is the game with its data included, so there is nothing to install
 | Use a block / edit it | `E` (consoles, crafting stations, doors, chests) / `F` (console binding & key setup, power network info) |
 | Inventory / beacon tool | `C` / `B` |
 | Flashlight / fixed camera aboard | `T` / `K` |
-| Console | `` ` `` (any setting by name, `find`, `differences`, `preset`, `exec`, `mode`, `kill`, `respawn`, `creatures`, `spawnship`, `importship`, `exportship`, `help`; with `sv_cheats 1` also `speed`, `tp`, `give`, `noclip`, `god`, `heal`, `kit`, `health`, `power`, `spawn`, `stress`; `help` lists them all) |
+| Console | `` ` `` (any setting by name, `find`, `differences`, `preset`, `exec`, `mode`, `kill`, `respawn`, `creatures`, `spawnship`, `importship`, `exportship`, `connect`, `disconnect`, `status`, `kick`, `say`, `help`; with `sv_cheats 1` also `speed`, `tp`, `give`, `noclip`, `god`, `heal`, `kit`, `health`, `power`, `spawn`, `stress`; `help` lists them all) |
+| Multiplayer chat / scoreboard | `Enter` (open chat) / hold `Tab` (scoreboard) |
 | Game menu (Options, Save and exit) | `Esc` |
 | Welcome window / debug readout / hide HUD / save | `F1` / `F3` / `F6` / `F5` |
 
@@ -122,9 +130,28 @@ chase view, `E` to stand up, gun consoles aim bound cannons with the mouse, the 
 assistant (`W` `S` forward/back, `A` `D` strafe, `Space` `Ctrl` up/down, mouse pitch/yaw, `Z` `X` roll, `G` dampeners,
 left mouse button to fire all guns).
 
+## Multiplayer
+
+Open Corneroids supports server-authoritative multiplayer over UDP (ENet):
+
+- **Host & Play (listen server):** open **Multiplayer** from the main menu to host a world while playing, or launch
+  with `--host` (optionally `--host=<port>`).
+- **Headless dedicated server:** run with `--headless --path game -- --server` (optionally `--server=<port>`,
+  `--load=<world>` or `--itemset=auto`).
+- **Join a server:** open **Multiplayer** from the main menu and enter an IP address or hostname, pass
+  `--connect=<addr[:port]>` on the command line, or run `connect <addr[:port]>` in the console.
+- **Ports to open / forward:** open **UDP `25712`** on the host's firewall/router (configurable with `sv_port`,
+  range `1024`–`65535`). Clients must run the same itemset as the server (checked automatically via content fingerprint).
+- **Authority & rules:** the server owns all `sv_` world rules (synced to clients on join and on live changes) and
+  owns the world save; `cl_` preferences (`cl_name`, `cl_interp`, graphics, controls, sound) remain per client.
+  Containers follow the original's rules (pushed on open and on every change, no locking, last write wins).
+- **In-game & options:** press **`Enter`** to chat, hold **`Tab`** to view the scoreboard, and open
+  **Options → Network** to set your player name, default port, max players and interpolation delay. See the
+  [guide](docs/guide.md#multiplayer) for console commands, cvars and CLI hooks.
+
 ## Building from source
 
-You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+You need [Godot 4.8 .NET](https://godotengine.org/download) and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
 git clone https://github.com/olekkut/open-corneroids.git
@@ -142,17 +169,17 @@ option, the worlds folder and the test hooks.
 ```mermaid
 flowchart LR
     byoa["byoa/<br/>itemset XML, atlases"] --> content["OpenCorneroids.Content<br/>packs, itemsets, atlases"]
-    content --> sim["OpenCorneroids.Simulation<br/>mining, crafting, suit, ships,<br/>weapons, saves"]
+    content --> sim["OpenCorneroids.Simulation<br/>mining, crafting, suit, ships,<br/>weapons, saves, multiplayer"]
     content --> game["game/ (Godot 4)<br/>rendering, input, UI"]
     sim --> game
-    tests["tests/<br/>1,400+ xUnit tests"] -.-> content
+    tests["tests/<br/>2,300+ xUnit tests"] -.-> content
     tests -.-> sim
 ```
 
 | Folder | What it holds |
 |---|---|
 | `src/OpenCorneroids.Content` | Finds packs, parses itemsets, resolves texture atlases, reads `.xnb` models and textures. No Godot. |
-| `src/OpenCorneroids.Simulation` | Game rules: inventory, crafting, mining, suit, ship physics and power, weapons, settings, console, save format. No Godot. |
+| `src/OpenCorneroids.Simulation` | Game rules: inventory, crafting, mining, suit, ship physics and power, weapons, procedural sound synthesis, multiplayer protocol and sync, settings, console, save format. No Godot. |
 | `game/` | The Godot project: voxel meshing, the player, ships, HUD and windows. |
 | `tests/` | Tests for both libraries, including checks against the bundled real data. |
 | `tools/` | A command-line dump of what the loader finds. |
@@ -173,8 +200,8 @@ flowchart LR
 - [x] Creatures: mineral parasites, swarm eggs and needles (scavengers optional)
 - [x] The original's menus and Options (Gameplay, Graphics, Controls with key rebinding), welcome window, Game menu
 - [x] Chests, thrown torches, beacons, camera blocks, the original's inventory and item clicks, faster drawing
-- [ ] Sound, next (the original has none; ours to add)
-- [ ] Multiplayer
+- [x] Procedural sound: synthesised effects, 3D positional playback and Options → Sounds (the original has no audio)
+- [x] Multiplayer: listen & headless dedicated servers, chunked world sync, chat, scoreboard and Options → Network
 
 ## Credits
 

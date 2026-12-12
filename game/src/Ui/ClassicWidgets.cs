@@ -1,4 +1,6 @@
 using Godot;
+using OpenCorneroids.Game.Audio;
+using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.Ui;
 
@@ -89,6 +91,7 @@ public partial class ClassicCheckBox : HBoxContainer
         check._box.GuiInput += e =>
         {
             if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
+            SoundSystem.PlayUiClick();
             check.Checked = !check.Checked;
             check.Toggled?.Invoke(check.Checked);
         };
@@ -120,9 +123,11 @@ public partial class ClassicSlider : HBoxContainer
 {
     HSlider _slider = null!;
     Label _value = null!;
-    Func<double, string> _format = v => v.ToString("0.##");
+    Func<double, string> _format = InvariantParsing.FormatSliderValue;
 
     public event Action<double>? ValueChanged;
+    /// <summary>Raised when a slider drag finishes or a step button is clicked, for flushing disk writes once.</summary>
+    public event Action? ValueCommitted;
 
     public double Value
     {
@@ -162,13 +167,22 @@ public partial class ClassicSlider : HBoxContainer
         s._value = ClassicUi.Label(s._format(value), 15);
         s._value.HorizontalAlignment = HorizontalAlignment.Center;
         field.AddChild(s._value);
-        less.Pressed += () => s._slider.Value -= Math.Max(step, (max - min) / 50);
-        more.Pressed += () => s._slider.Value += Math.Max(step, (max - min) / 50);
+        less.Pressed += () =>
+        {
+            s._slider.Value -= Math.Max(step, (max - min) / 50);
+            s.ValueCommitted?.Invoke();
+        };
+        more.Pressed += () =>
+        {
+            s._slider.Value += Math.Max(step, (max - min) / 50);
+            s.ValueCommitted?.Invoke();
+        };
         s._slider.ValueChanged += v =>
         {
             s._value.Text = s._format(v);
             s.ValueChanged?.Invoke(v);
         };
+        s._slider.DragEnded += _ => s.ValueCommitted?.Invoke();
         s.AddChild(less);
         s.AddChild(s._slider);
         s.AddChild(more);
@@ -213,7 +227,7 @@ public partial class MenuOverlay : Control
 
     public override void _Input(InputEvent @event)
     {
-        if (!IsVisibleInTree() || @event is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
+        if (!IsVisibleInTree() || @event is not InputEventKey { Pressed: true, Echo: false } key || !GameInput.IsEscape(key)) return;
         // Only the topmost overlay answers.
         var parent = GetParent();
         if (parent is not null && parent.GetChildren().OfType<MenuOverlay>().LastOrDefault(o => o.Visible) != this) return;

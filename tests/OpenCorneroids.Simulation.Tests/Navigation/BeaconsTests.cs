@@ -80,4 +80,31 @@ public class BeaconsTests
         Assert.Equal(2, dropped);
         Assert.Equal([new Beacon(new Vector3(1, 2, 3), "Base"), new Beacon(new Vector3(4, 5, 6), "A name that is far t")], into);
     }
+
+    [Fact]
+    public void Pick_NegativeOrNonFiniteReachOrOrigin_ReturnsMinusOne()
+    {
+        Beacon[] beacons = [new(new Vector3(1, 0, 0), "near")];
+
+        Assert.Equal(-1, Beacons.Pick(beacons, Vector3.Zero, reach: -5f));
+        Assert.Equal(-1, Beacons.Pick(beacons, Vector3.Zero, reach: float.NaN));
+        Assert.Equal(-1, Beacons.Pick(beacons, Vector3.Zero, reach: float.PositiveInfinity));
+        Assert.Equal(-1, Beacons.Pick(beacons, Vector3.Zero, reach: float.NegativeInfinity));
+        Assert.Equal(-1, Beacons.Pick(beacons, new Vector3(float.NaN, 0, 0), reach: 6f));
+        Assert.Equal(-1, Beacons.Pick(beacons, new Vector3(float.PositiveInfinity, 0, 0), reach: 6f));
+
+        Assert.Equal(-1, Beacons.Pick([new(new Vector3(float.NaN, 0, 0), "corrupt")], Vector3.Zero, reach: 6f));
+        Assert.Equal(0, Beacons.Pick(
+        [
+            new(new Vector3(2, 0, 0), "valid"),
+            new(new Vector3(float.NaN, 0, 0), "corrupt"),
+            new(new Vector3(float.PositiveInfinity, 0, 0), "infinite"),
+        ], Vector3.Zero, reach: 6f));
+        Assert.Equal(1, Beacons.Pick(
+        [
+            new(new Vector3(float.NaN, 0, 0), "corrupt"),
+            new(new Vector3(2, 0, 0), "valid"),
+        ], Vector3.Zero, reach: 6f));
+        Assert.Equal(0, Beacons.Pick([new(Vector3.Zero, "exact-zero")], Vector3.Zero, reach: 0f));
+    }
 }

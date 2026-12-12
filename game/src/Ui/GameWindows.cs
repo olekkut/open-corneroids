@@ -2,6 +2,7 @@ using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
@@ -48,6 +49,7 @@ public partial class GameWindows : CanvasLayer
     int _waitingGroup = -1;
     readonly List<ColorGroupRow> _groupRows = [];
     Action? _onSetCamera;
+    Func<bool>? _consoleStillThere;
 
     /// <summary>Space between windows shown side by side. Ours.</summary>
     const int WindowGap = 12;
@@ -60,6 +62,9 @@ public partial class GameWindows : CanvasLayer
     /// <summary>True while a chest's window is open; the Use key closes it again, as in the original.</summary>
     public bool IsContainerOpen => IsOpen && _container is { Visible: true };
 
+    /// <summary>True while the <c>"Control block"</c> console window is open.</summary>
+    public bool IsConsoleOpen => IsOpen && _consolePanel.Visible;
+
     /// <summary>The stack held on the cursor, shared by every item window.</summary>
     public ItemHand Hand { get; } = new();
 
@@ -69,11 +74,14 @@ public partial class GameWindows : CanvasLayer
     /// </summary>
     public Action<ItemStack, float>? Toss { get; set; }
 
+    /// <summary>Whether closing a window should recapture the mouse (false while menus, console, death, or locks are active).</summary>
+    public Func<bool>? ShouldCaptureOnClose { get; set; }
+
+    /// <summary>Ours: raised when an open container window closes (for multiplayer unsubscribe sync).</summary>
+    public event Action? ContainerClosed;
+
     /// <summary>True while the overlaid <c>"Press any key"</c> prompt is waiting for a key for a colour group.</summary>
     public bool IsListeningForKey => IsOpen && _consolePanel.Visible && _waitingGroup >= 0;
-
-    /// <summary>The station whose blueprints are on screen, or null when another window is open.</summary>
-    public CraftingStation? OpenStation { get; private set; }
 
     /// <param name="endless">Items the player can always take another of (the starting drill and stations).</param>
     public void Setup(Inventory? inventory, Suit? suit, ItemsetDef itemset, ItemIcons icons, IReadOnlyList<int> endless)
@@ -223,9 +231,10 @@ public partial class GameWindows : CanvasLayer
         var setCamera = ClassicUi.Button("Set camera", new Vector2(150, 32), 16);
         setCamera.Pressed += () =>
         {
+            bool alive = ConsoleWindowLiveness.CanMutateOrBind(IsConsoleOpen, _consoleStillThere);
             var cb = _onSetCamera;
             Close();
-            cb?.Invoke();
+            if (alive) cb?.Invoke();
         };
         buttons.AddChild(setCamera);
 
@@ -320,12 +329,14 @@ public partial class GameWindows : CanvasLayer
         if (_crafting is not null) _crafting.Visible = false;
         if (_character is not null) _character.Visible = false;
         if (_inventory is not null) _inventory.Visible = false;
+        bool wasContainerOpen = _container is { Visible: true };
         if (_container is not null)
         {
             _container.Visible = false;
             _container.Detach();
         }
         _containerStillThere = null;
+        if (wasContainerOpen) ContainerClosed?.Invoke();
         _row.AddThemeConstantOverride("separation", WindowGap);
         _consolePanel.Visible = false;
         _powerPanel.Visible = false;
@@ -335,16 +346,14 @@ public partial class GameWindows : CanvasLayer
         _waitingGroup = -1;
         _consoleGrid = null;
         _onSetCamera = null;
+        _consoleStillThere = null;
     }
 
     public bool HasSurvivalInventory => _inventory is not null && _character is not null;
 
-    public bool IsHelpOpen => IsOpen && _helpPanel.Visible;
-
     public void OpenInventory()
     {
         if (_inventory is null || _character is null) return;
-        OpenStation = null;
         HideAllPanels();
         _backdrop.Visible = true;
         _character.Visible = true;
@@ -356,7 +365,6 @@ public partial class GameWindows : CanvasLayer
     public void OpenCrafting(CraftingStation station, string title)
     {
         if (_crafting is null || _inventory is null) return;
-        OpenStation = station;
         HideAllPanels();
         _backdrop.Visible = true;
         _crafting.ShowStation(station, title);
@@ -374,7 +382,6 @@ public partial class GameWindows : CanvasLayer
     public void OpenContainer(Inventory container, int width, Func<bool>? stillThere = null)
     {
         if (_container is null || _inventory is null) return;
-        OpenStation = null;
         HideAllPanels();
         _backdrop.Visible = true;
         _row.AddThemeConstantOverride("separation", ContainerGap);
@@ -388,19 +395,21 @@ public partial class GameWindows : CanvasLayer
     public override void _Process(double delta)
     {
         if (IsContainerOpen && _containerStillThere is { } stillThere && !stillThere()) Close();
+        if (ConsoleWindowLiveness.ShouldAutoClose(IsConsoleOpen, _consoleStillThere)) Close();
     }
 
     /// <summary>Opens the <c>"Control block"</c> window for the console at <paramref name="consoleCell"/> in <paramref name="grid"/>,
-    /// as in the original when pressing F a second time on a console while holding its binding tool.</summary>
-    public void OpenConsoleWindow(BlockGrid grid, Vector3I consoleCell, ConsoleComponent component, Action? onSetCamera = null)
+    /// as in the original when pressing F a second time on a console while holding its binding tool. Closes automatically
+    /// if <paramref name="stillThere"/> reports the console or its grid vanished.</summary>
+    public void OpenConsoleWindow(BlockGrid grid, Vector3I consoleCell, ConsoleComponent component, Action? onSetCamera = null, Func<bool>? stillThere = null)
     {
-        OpenStation = null;
         HideAllPanels();
         _consoleGrid = grid;
         _consoleCell = consoleCell.ToInt3();
         _consoleGroupCount = ConsoleBinding.ClampGroupCount(component.Buttons);
         _consoleGunsOnly = component.GunsOnly;
         _onSetCamera = onSetCamera;
+        _consoleStillThere = stillThere;
         RebuildConsoleGroupRows();
         _consolePanel.Visible = true;
         Reveal();
@@ -409,7 +418,6 @@ public partial class GameWindows : CanvasLayer
     /// <summary>Opens the <c>"Power network"</c> status popup for <paramref name="network"/>, as in the original.</summary>
     public void OpenPowerWindow(PowerNetworkInfo network)
     {
-        OpenStation = null;
         HideAllPanels();
         _powerBlocksLabel.Text = $"Block count:  {network.BlockCount}";
         _powerBalanceLabel.Text = FormattableString.Invariant($"Power balance:  {network.Balance:0.#}");
@@ -422,7 +430,6 @@ public partial class GameWindows : CanvasLayer
     /// <summary>Opens the <c>F1</c> controls &amp; gameplay help window.</summary>
     public void OpenHelpWindow()
     {
-        OpenStation = null;
         HideAllPanels();
         _backdrop.Visible = true;
         _helpPanel.Visible = true;
@@ -463,6 +470,11 @@ public partial class GameWindows : CanvasLayer
 
     void BeginKeyCapture(int groupIndex)
     {
+        if (!ConsoleWindowLiveness.CanMutateOrBind(IsConsoleOpen, _consoleStillThere))
+        {
+            Close();
+            return;
+        }
         if (_consoleGrid is null || groupIndex < 0 || groupIndex >= _consoleGroupCount) return;
         _waitingGroup = groupIndex;
         _askKeyCenter.Visible = true;
@@ -482,9 +494,15 @@ public partial class GameWindows : CanvasLayer
 
         if (IsListeningForKey && @event is InputEventKey { Pressed: true, Echo: false } keyEvent)
         {
-            var key = keyEvent.Keycode != Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;
-            if (key != Key.Escape && _consoleGrid is not null)
+            if (!ConsoleWindowLiveness.CanMutateOrBind(IsConsoleOpen, _consoleStillThere))
             {
+                Close();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (!GameInput.IsEscape(keyEvent) && _consoleGrid is not null)
+            {
+                var key = GameInput.PreferredBindKey(keyEvent);
                 var keyName = GameInput.ConsoleKeyName(key);
                 if (!string.IsNullOrEmpty(keyName))
                     _consoleGrid.Consoles.AssignKey(_consoleCell, _consoleGroupCount, _consoleGunsOnly, _waitingGroup, keyName);
@@ -515,8 +533,8 @@ public partial class GameWindows : CanvasLayer
         if (!IsOpen) return;
         HideAllPanels();
         _root.Visible = false;
-        OpenStation = null;
-        Input.MouseMode = Input.MouseModeEnum.Captured;
+        if (ShouldCaptureOnClose is null || ShouldCaptureOnClose())
+            Input.MouseMode = Input.MouseModeEnum.Captured;
     }
 
     void Reveal()

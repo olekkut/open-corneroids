@@ -3,8 +3,11 @@ using OpenCorneroids.Content;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Content.Vfs;
 using OpenCorneroids.Content.Xnb;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Player;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Creatures;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 using Num = System.Numerics;
 using Rules = OpenCorneroids.Simulation.Settings.Cvars;
@@ -30,6 +33,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         public required Creature Creature;
         public required Node3D Node;
         public float Phase;
+        public bool WasHatching;
     }
 
     GridSet _grids = null!;
@@ -38,8 +42,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
     Specks _specks = null!;
     IContentSource? _content;
     readonly List<Body> _bodies = new();
-    readonly Dictionary<BlockGrid, int> _ids = new();
-    readonly List<BlockGrid?> _byId = new();
+    readonly GridIdTable<BlockGrid> _gridIds = new();
     readonly Dictionary<CreatureKind, (Mesh? Mesh, Material Material)> _looks = new();
     readonly HashSet<ushort> _food = new();
     double _sinceSpawn;
@@ -73,17 +76,11 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
     public Num.Vector3? Player => _player.Targetable ? _player.BodyCenter.ToNumerics() : null;
     public bool PlayerPiloting => _player.PilotShip is not null;
 
-    int IdOf(BlockGrid grid)
-    {
-        if (_ids.TryGetValue(grid, out var id)) return id;
-        id = _byId.Count;
-        _byId.Add(grid);
-        _ids[grid] = id;
-        return id;
-    }
+    bool IsGridLive(BlockGrid grid) => IsInstanceValid(grid) && _grids.Contains(grid);
 
-    BlockGrid? GridOf(int id) =>
-        id >= 0 && id < _byId.Count && _byId[id] is { } g && IsInstanceValid(g) && _grids.Contains(g) ? g : null;
+    int IdOf(BlockGrid grid) => _gridIds.GetOrAdd(grid);
+
+    BlockGrid? GridOf(int id) => _gridIds.GetLive(id, IsGridLive);
 
     public bool GridExists(int grid) => GridOf(grid) is not null;
     public bool IsSolid(int grid, Int3 cell) => GridOf(grid)?.IsSolid(cell.ToGodot()) ?? false;
@@ -109,8 +106,8 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         var node = new Node3D { Name = creature.Kind.ToString() };
         var (mesh, material) = LookOf(creature.Kind);
         node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = material });
-        if (creature.Kind == CreatureKind.Scavenger)
-            node.AddChild(new OmniLight3D { LightColor = new Color(1, 0.15f, 0.1f), OmniRange = 5, Position = new Vector3(0, 0, -2), ShadowEnabled = false });
+        if (DynamicLightRules.HasDynamicLight(creature.Kind))
+            node.AddChild(Settings.Visuals.Light(new OmniLight3D { LightColor = new Color(1, 0.15f, 0.1f), OmniRange = 5, Position = new Vector3(0, 0, -2), ShadowEnabled = false }));
         AddChild(node);
         // Ours: a random phase per body, so neighbouring creatures don't wobble in step.
         _bodies.Add(new Body { Creature = creature, Node = node, Phase = (float)(Random.NextDouble() * Math.Tau) });
@@ -125,7 +122,9 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         // The scavenger's bolt, as in the original: speed 20, damage 5, 3 s, 0.1 × 0.7 × 0.1, yellow-green.
         _bolt ??= new ProjectileDef(-1, new Rgb8(154, 205, 50), 5, 3000, 0, 20, new Num.Vector3(0.1f, 0.7f, 0.1f), null);
         var bolt = _bolt with { Damage = (int)Math.Round(5 * scale) };
-        _shots.Fire(bolt, from.ToGodot(), direction.ToGodot(), Vector3.Zero);
+        var origin = from.ToGodot();
+        if (_shots.Fire(bolt, origin, direction.ToGodot(), Vector3.Zero))
+            SoundSystem.Current?.PlayWorld(SoundCue.ScavengerBolt, origin);
     }
 
     public void Emit(CreatureEffect effect, Num.Vector3 world, Num.Vector3 velocity)
@@ -194,6 +193,9 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         double dt = Math.Min(delta, 0.1);
         var eye = _player.BodyCenter;
 
+        if (_gridIds.Count > _grids.Ships.Count + 1)
+            _gridIds.Prune(IsGridLive);
+
         if (enabled && (_sinceSpawn += dt) >= cvars.Get(Rules.CreatureSpawnInterval))
         {
             _sinceSpawn = 0;
@@ -208,6 +210,11 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
                 c.Remove();
             if (c is MineralParasite parasite) parasite.EatTime = cvars.Get(Rules.ParasiteEatTime);
             c.Update(dt, this);
+            if (c is SwarmEgg { Hatching: true } && !body.WasHatching)
+            {
+                body.WasHatching = true;
+                SoundSystem.Current?.PlayWorld(SoundCue.EggHatch, c.WorldPosition(this).ToGodot());
+            }
             if (!c.Removing && c.CollidesWithBlocks) PushOutOfBlocks(c);
             if (!c.Removing) TouchPlayer(c);
             if (c.Gone)
@@ -229,6 +236,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         int n = _bodies.Count;
         foreach (var body in _bodies) body.Node.QueueFree();
         _bodies.Clear();
+        _gridIds.Prune(IsGridLive);
         _hitFrame = ulong.MaxValue;
         return n;
     }
@@ -240,6 +248,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
     /// </summary>
     void SpawnCycle()
     {
+        _gridIds.Prune(IsGridLive);
         if (Player is not { } playerNum) return;
         var player = playerNum.ToGodot();
         var cvars = Settings.GameSettings.Cvars;

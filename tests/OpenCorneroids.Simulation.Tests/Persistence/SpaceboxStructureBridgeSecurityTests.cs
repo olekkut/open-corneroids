@@ -580,6 +580,334 @@ public class SpaceboxStructureBridgeSecurityTests
         Assert.Throws<ArgumentNullException>(() => SpaceboxStructureBridge.Export(validShip, null!));
     }
 
+    [Fact]
+    public void Import_DeeplyNestedNbtCompounds_ThrowsWorldSaveException()
+    {
+        // 1. Valid SBS payload with an extra 256-level nested compound (properly closed)
+        var root = CreateMinimalValidRootCompound(1, 1, 1);
+        var current = root;
+        for (int i = 0; i < 256; i++)
+        {
+            var child = new NbtCompound($"level_{i}");
+            current.Add(child);
+            current = child;
+        }
+
+        using var closedMs = new MemoryStream();
+        NbtWriter.WriteRoot(closedMs, root);
+        closedMs.Position = 0;
+
+        var closedEx = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(closedMs));
+        Assert.IsType<InvalidDataException>(closedEx.InnerException);
+
+        // 2. 1,024 unclosed nested TAG_Compound headers (would recurse to EOF or overflow stack)
+        using var unclosedMs = new MemoryStream();
+        unclosedMs.WriteByte((byte)NbtTagType.Compound);
+        unclosedMs.WriteByte(0);
+        unclosedMs.WriteByte(0);
+        for (int i = 0; i < 1024; i++)
+        {
+            unclosedMs.WriteByte((byte)NbtTagType.Compound);
+            unclosedMs.WriteByte(0);
+            unclosedMs.WriteByte(1);
+            unclosedMs.WriteByte((byte)'a');
+        }
+        unclosedMs.Position = 0;
+
+        var unclosedEx = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(unclosedMs));
+        Assert.IsType<InvalidDataException>(unclosedEx.InnerException);
+    }
+
+    [Fact]
+    public void Import_DeeplyNestedNbtLists_ThrowsWorldSaveException()
+    {
+        // Build a 256-level nested TAG_List of TAG_List ending in an empty list
+        using var ms = new MemoryStream();
+        ms.WriteByte((byte)NbtTagType.Compound);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+
+        ms.WriteByte((byte)NbtTagType.List);
+        ms.WriteByte(0);
+        ms.WriteByte(1);
+        ms.WriteByte((byte)'L');
+        for (int i = 0; i < 256; i++)
+        {
+            ms.WriteByte((byte)NbtTagType.List);
+            ms.WriteByte(0);
+            ms.WriteByte(0);
+            ms.WriteByte(0);
+            ms.WriteByte(1);
+        }
+        ms.WriteByte((byte)NbtTagType.End);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+        ms.WriteByte((byte)NbtTagType.End);
+
+        ms.Position = 0;
+        Assert.Throws<InvalidDataException>(() => NbtReader.ReadRootUncompressed(ms));
+
+        ms.Position = 0;
+        var ex = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(ms));
+        Assert.IsType<InvalidDataException>(ex.InnerException);
+    }
+
+    [Fact]
+    public void Import_TruncatedNbtWithHugeDeclaredArrayLength_ThrowsWorldSaveExceptionWithoutAllocating()
+    {
+        // Truncated 15-byte streams declaring huge arrays must reject without allocating the declared buffer
+        static byte[] BuildTruncatedArrayStream(NbtTagType arrayType, int declaredLength)
+        {
+            using var ms = new MemoryStream();
+            ms.WriteByte((byte)NbtTagType.Compound);
+            ms.WriteByte(0);
+            ms.WriteByte(0);
+            ms.WriteByte((byte)arrayType);
+            ms.WriteByte(0);
+            ms.WriteByte(1);
+            ms.WriteByte((byte)'A');
+            Span<byte> lenBuf = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(lenBuf, declaredLength);
+            ms.Write(lenBuf);
+            return ms.ToArray();
+        }
+
+        // Cover both huge lengths above MaxDecompressedBytes (int.MaxValue / 0x3FFFFFFF) and
+        // moderately large lengths within the cap on a truncated stream (must not pre-allocate).
+        var cases = new (NbtTagType Type, int Length)[]
+        {
+            (NbtTagType.ByteArray, 32 * 1024 * 1024),
+            (NbtTagType.IntArray, 8 * 1024 * 1024),
+            (NbtTagType.LongArray, 4 * 1024 * 1024),
+            (NbtTagType.ByteArray, int.MaxValue),
+            (NbtTagType.IntArray, 0x3FFFFFFF),
+            (NbtTagType.LongArray, 0x3FFFFFFF),
+        };
+
+        foreach (var (arrayType, length) in cases)
+        {
+            byte[] data = BuildTruncatedArrayStream(arrayType, length);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            using var ms = new MemoryStream(data);
+            Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(ms));
+            long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            Assert.True(allocDelta < 1024 * 1024,
+                $"Allocated {allocDelta} bytes for truncated {arrayType} claiming length {length}.");
+        }
+    }
+
+    [Fact]
+    public void Import_GzipBomb_ThrowsWorldSaveExceptionWithoutOom()
+    {
+        // Build a valid minimal SBS root plus a 65 MiB zero-filled byte array, streamed through GZip
+        var baseRoot = CreateMinimalValidRootCompound(1, 1, 1);
+        using var baseMs = new MemoryStream();
+        NbtWriter.WriteRoot(baseMs, baseRoot);
+        byte[] baseBytes = baseMs.ToArray();
+        // Strip trailing TAG_End from root compound so we can append a huge TAG_ByteArray
+        Assert.Equal((byte)NbtTagType.End, baseBytes[^1]);
+
+        const int bombBytes = 65 * 1024 * 1024;
+        using var compressed = new MemoryStream();
+        using (var gz = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            gz.Write(baseBytes, 0, baseBytes.Length - 1);
+            gz.WriteByte((byte)NbtTagType.ByteArray);
+            gz.WriteByte(0);
+            gz.WriteByte(4);
+            gz.Write("Bomb"u8);
+            Span<byte> lenBuf = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(lenBuf, bombBytes);
+            gz.Write(lenBuf);
+
+            byte[] zeros = new byte[65536];
+            int remaining = bombBytes;
+            while (remaining > 0)
+            {
+                int chunk = Math.Min(remaining, zeros.Length);
+                gz.Write(zeros, 0, chunk);
+                remaining -= chunk;
+            }
+            gz.WriteByte((byte)NbtTagType.End);
+        }
+
+        compressed.Position = 0;
+        var ex = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(compressed));
+        Assert.IsType<InvalidDataException>(ex.InnerException);
+    }
+
+    [Fact]
+    public void ImportChunked_NegativeDirection_WrapsToValidOrientation()
+    {
+        var chunk = new NbtCompound();
+        chunk.SetByte("index_x", 0);
+        chunk.SetByte("index_y", 0);
+        chunk.SetByte("index_z", 0);
+        chunk.SetByteArray("blocks", [1]);
+        chunk.Add(new NbtList("palette_blocks", NbtTagType.String)
+        {
+            new NbtString("default:air"),
+            new NbtString("default:steel_hull"),
+        });
+        chunk.SetIntArray("directions", [0, -1]);
+        chunk.SetIntArray("rotations", [0, 0]);
+
+        var entity = new NbtCompound("entity");
+        entity.Add(new NbtList("chunks", NbtTagType.Compound) { chunk });
+
+        var root = new NbtCompound();
+        root.SetInt("format", 1);
+        root.SetString("name", "NegDirShip");
+        root.Add(entity);
+
+        using var ms = CompressRoot(root);
+        var ship = SpaceboxStructureBridge.Import(ms);
+
+        var turned = Assert.Single(ship.Turned);
+        Assert.InRange(turned.Orientation, 1, Orientation.Count - 1);
+        _ = Orientation.FromIndex(turned.Orientation);
+
+        // Oversized chunk blocks array (> 32768) must be rejected cleanly
+        chunk.SetByteArray("blocks", new byte[32769]);
+        using var badChunkMs = CompressRoot(root);
+        Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(badChunkMs));
+    }
+
+    [Fact]
+    public void ImportChunked_SpanExceedingMaxDimension_ThrowsWorldSaveException()
+    {
+        static NbtCompound SingleBlockChunk(sbyte cx)
+        {
+            var c = new NbtCompound();
+            c.SetByte("index_x", unchecked((byte)cx));
+            c.SetByte("index_y", 0);
+            c.SetByte("index_z", 0);
+            c.SetByteArray("blocks", [1]);
+            c.Add(new NbtList("palette_blocks", NbtTagType.String)
+            {
+                new NbtString("default:air"),
+                new NbtString("default:steel_hull"),
+            });
+            return c;
+        }
+
+        // Chunks at x = 0 and x = 17 span 17*32 + 1 = 545 blocks (> MaxDimension 512)
+        var entity = new NbtCompound("entity");
+        entity.Add(new NbtList("chunks", NbtTagType.Compound)
+        {
+            SingleBlockChunk(0),
+            SingleBlockChunk(17),
+        });
+        var root = new NbtCompound();
+        root.SetInt("format", 1);
+        root.Add(entity);
+
+        using var ms = CompressRoot(root);
+        Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(ms));
+    }
+
+    [Fact]
+    public void Import_OutOfRangeConsoleCoordsAndGroupIndex_FilteredOrRejected()
+    {
+        var root = CreateMinimalValidRootCompound(2, 2, 2);
+        var consoles = new NbtList("Consoles", NbtTagType.Compound);
+
+        // Out-of-bounds console cell (must be dropped)
+        var badConsole = new NbtCompound();
+        badConsole.Add(new NbtList("Cell", NbtTagType.Int) { 99, 0, 0 });
+        consoles.Add(badConsole);
+
+        // Valid console cell with out-of-bounds camera, invalid group indices, and an out-of-bounds target
+        var goodConsole = new NbtCompound();
+        goodConsole.Add(new NbtList("Cell", NbtTagType.Int) { 0, 0, 0 });
+        goodConsole.Add(new NbtList("Camera", NbtTagType.Int) { -1, 0, 0 });
+
+        var groups = new NbtList("Groups", NbtTagType.Compound);
+        var validGroup = new NbtCompound();
+        validGroup.SetInt("Index", 0);
+        validGroup.SetString("Key", "Space");
+        validGroup.Add(new NbtList("Targets", NbtTagType.List)
+        {
+            new NbtList(NbtTagType.Int) { 1, 0, 0 },
+            new NbtList(NbtTagType.Int) { 20, 0, 0 },
+        });
+        groups.Add(validGroup);
+
+        var highGroup = new NbtCompound();
+        highGroup.SetInt("Index", 12);
+        highGroup.SetString("Key", "W");
+        groups.Add(highGroup);
+
+        var negGroup = new NbtCompound();
+        negGroup.SetInt("Index", -1);
+        negGroup.SetString("Key", "S");
+        groups.Add(negGroup);
+
+        goodConsole.Add(groups);
+        consoles.Add(goodConsole);
+        root.Add(consoles);
+
+        using var ms = CompressRoot(root);
+        var ship = SpaceboxStructureBridge.Import(ms);
+
+        var console = Assert.Single(ship.Consoles);
+        Assert.Equal(new Int3(0, 0, 0), console.Cell);
+        Assert.Null(console.Camera);
+        var group = Assert.Single(console.Groups);
+        Assert.Equal(0, group.Index);
+        Assert.Equal([new Int3(1, 0, 0)], group.Targets);
+
+        // Must serialize cleanly via WorldSaveFormat.Write without validation errors
+        var world = SaveFixtures.SmallWorld() with { Ships = [ship] };
+        using var outMs = new MemoryStream();
+        WorldSaveFormat.Write(outMs, world);
+        Assert.True(outMs.Length > 0);
+    }
+
+    [Fact]
+    public void Import_NegativeBlockIdPaletteEntry_DoesNotEmitNegativeBlockId()
+    {
+        var palette = new NbtList("Palette", NbtTagType.Compound);
+        static NbtCompound Entry(string name)
+        {
+            var c = new NbtCompound();
+            c.SetString("Name", name);
+            return c;
+        }
+        palette.Add(Entry("default:air"));
+        palette.Add(Entry("default:block_-5"));
+        palette.Add(Entry("default:block_+7"));
+        palette.Add(Entry("default:block_ 9"));
+        palette.Add(Entry("default:block_42"));
+
+        var root = new NbtCompound();
+        root.SetInt("Version", 1);
+        root.SetString("Name", "NegativeBlockIdShip");
+        root.SetString("Author", "TestArchitect");
+        root.Add(new NbtList("Size", NbtTagType.Int) { 4, 1, 1 });
+        root.Add(palette);
+        root.SetIntArray("Blocks", [1, 2, 3, 4]);
+        root.SetByteArray("Orientations", [0, 0, 0, 0]);
+
+        using var ms = CompressRoot(root);
+        var ship = SpaceboxStructureBridge.Import(ms);
+
+        Assert.Equal(WorldSnapshot.AirBlockId, ship.Palette[0]);
+        Assert.All(ship.Palette.Skip(1), id => Assert.True(id >= 0, $"Unexpected negative block ID {id} in ship palette."));
+        Assert.DoesNotContain(-5, ship.Palette);
+        Assert.DoesNotContain(7, ship.Palette);
+        Assert.DoesNotContain(9, ship.Palette);
+        Assert.Contains(42, ship.Palette);
+
+        // Must serialize cleanly via WorldSaveFormat.Write without rejecting negative palette IDs
+        var world = SaveFixtures.SmallWorld() with { Ships = [ship] };
+        using var outMs = new MemoryStream();
+        WorldSaveFormat.Write(outMs, world);
+        Assert.True(outMs.Length > 0);
+    }
+
     // =========================================================================
     // Helper Methods
     // =========================================================================

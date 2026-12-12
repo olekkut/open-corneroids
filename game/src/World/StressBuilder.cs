@@ -128,9 +128,7 @@ public sealed class StressBuilder(GridSet grids, FlyCamera player, CreatureSyste
     /// <summary>A new empty ship, or why the world can't take another.</summary>
     ShipGrid? NewShip(out string? problem)
     {
-        long shipCells = 0;
-        foreach (var existing in grids.Ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
-        problem = ShipLaunch.FleetProblem(grids.Ships.Count, shipCells);
+        problem = grids.FleetProblem();
         return problem is null ? grids.AddShip() : null;
     }
 

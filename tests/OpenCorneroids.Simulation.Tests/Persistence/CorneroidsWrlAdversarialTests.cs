@@ -814,6 +814,114 @@ public sealed class CorneroidsWrlAdversarialTests
     }
 
     [Fact]
+    public void Formation_GzipBombExceedingLimit_ThrowsWorldSaveExceptionWithoutOom()
+    {
+        using var fixture = new CorneroidsWrlFixtureBuilder();
+        fixture.WithWorldInfo();
+        fixture.WithEntity(1);
+
+        byte[] bombGzip = CreateZeroGzipBomb(10 * 1024 * 1024);
+        fixture.WithRawSector(1, 0, 0, 0, bombGzip, CorneroidsWrlFixtureBuilder.GzipCompress([1]), CorneroidsWrlFixtureBuilder.GzipCompress([0]));
+
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var ex = Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadFromConnection(fixture.Connection));
+        long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+
+        Assert.Contains("512", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(allocDelta < 2 * 1024 * 1024, $"Formation GZIP bomb allocated {allocDelta} bytes.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SectorData_GzipBombExceedingLimit_ThrowsWorldSaveExceptionWithoutOom(bool bombBlockIds)
+    {
+        using var fixture = new CorneroidsWrlFixtureBuilder();
+        fixture.WithWorldInfo();
+        fixture.WithEntity(1);
+
+        byte[] rawFormation = new byte[512];
+        rawFormation[0] = 0x80; // 1 solid voxel
+        byte[] formationGzip = CorneroidsWrlFixtureBuilder.GzipCompress(rawFormation);
+        byte[] bombGzip = CreateZeroGzipBomb(10 * 1024 * 1024);
+        byte[] smallGzip = CorneroidsWrlFixtureBuilder.GzipCompress([1]);
+
+        fixture.WithRawSector(1, 0, 0, 0, formationGzip,
+            bombBlockIds ? bombGzip : smallGzip,
+            bombBlockIds ? smallGzip : bombGzip);
+
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var ex = Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadFromConnection(fixture.Connection));
+        long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+
+        Assert.Contains(bombBlockIds ? "blockIds" : "orientations", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(allocDelta < 2 * 1024 * 1024, $"Sector data GZIP bomb allocated {allocDelta} bytes.");
+    }
+
+    private static byte[] CreateZeroGzipBomb(int uncompressedBytes)
+    {
+        using var ms = new MemoryStream();
+        using (var gz = new GZipStream(ms, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            byte[] zeros = new byte[65536];
+            int remaining = uncompressedBytes;
+            while (remaining > 0)
+            {
+                int chunk = Math.Min(remaining, zeros.Length);
+                gz.Write(zeros, 0, chunk);
+                remaining -= chunk;
+            }
+        }
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public void ReadSummary_ExtremeTimestamp_ThrowsWorldSaveException()
+    {
+        // 1. Extreme long.MaxValue timestamp via ReadSummaryFromConnection
+        using (var fixture = new CorneroidsWrlFixtureBuilder())
+        {
+            fixture.WithWorldInfo(timestamp: long.MaxValue);
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadSummaryFromConnection(fixture.Connection, "extreme.wrl"));
+        }
+
+        // 2. Non-numeric TEXT timestamp stored in SQLite LONG column via ReadSummaryFromConnection
+        using (var fixture = new CorneroidsWrlFixtureBuilder())
+        {
+            using (var cmd = fixture.Connection.CreateCommand())
+            {
+                cmd.CommandText = "INSERT INTO worldinfo VALUES ('Corrupt', 1.2, 1, 'Default', 'not-a-timestamp', 'tok');";
+                cmd.ExecuteNonQuery();
+            }
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadSummaryFromConnection(fixture.Connection, "text_ts.wrl"));
+        }
+
+        // 3. Extreme timestamp via file-based ReadSummary(path)
+        string tempFile = Path.Combine(Path.GetTempPath(), $"extreme_ts_{Guid.NewGuid():N}.wrl");
+        try
+        {
+            using (var conn = new SqliteConnection($"Data Source={tempFile};Pooling=false"))
+            {
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"""
+                    CREATE TABLE worldinfo (name VARCHAR(50), version FLOAT, seed INT, itemsetKey VARCHAR(50), timestamp LONG, token VARCHAR(20));
+                    INSERT INTO worldinfo VALUES ('Extreme', 1.2, 1, 'Default', {long.MaxValue}, 'tok');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+            SqliteConnection.ClearAllPools();
+
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadSummary(tempFile));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
     public void ReadFromConnection_NullConnection_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() => CorneroidsWrlReader.ReadFromConnection(null!));

@@ -34,13 +34,6 @@ public sealed class PlayerMotor
     /// <summary>World space, m/s; relative to the ridden ship while riding one (see <see cref="Step"/>).</summary>
     public Vector3 Velocity { get; set; }
 
-
-    /// <summary>
-    /// Kept for saves written before boarding existed, which stored momentum taken from a ship here. The original
-    /// coasts every motion to a stop, so the motor no longer keeps any: it is always zero after a step.
-    /// </summary>
-    public Vector3 Drift { get; set; }
-
     /// <summary>Flies through rock. Turning it off re-checks for overlap, so the player is pushed out of
     /// whatever they were inside instead of being trapped.</summary>
     public bool Noclip
@@ -69,10 +62,10 @@ public sealed class PlayerMotor
         float dt = Mathf.Clamp(delta, 0f, MaxStep);
         // The sv_player_* rules, and the sv_player_speed_scale cheat on top.
         var cvars = Settings.GameSettings.Cvars;
-        var velocity = AstronautMotion.Step(ToNumerics(Velocity), input, dt, AstronautMotion.Tuning.From(cvars),
+        var velocity = AstronautMotion.Step(Velocity.ToNumerics(), input, dt, AstronautMotion.Tuning.From(cvars),
             cvars.Float(Simulation.Settings.Cvars.PlayerSpeedScale));
 
-        var body = ToNumerics(eye) - new Num.Vector3(0, EyeHeight, 0);
+        var body = eye.ToNumerics() - new Num.Vector3(0, EyeHeight, 0);
         if (_noclip)
         {
             body += velocity * dt;
@@ -90,11 +83,10 @@ public sealed class PlayerMotor
             if (result.FreedFromRock) GD.Print("Freed from rock");
             body = result.Center;
             velocity = result.Velocity;
-            Impact = ToGodot(result.Impact);
+            Impact = result.Impact.ToGodot();
         }
 
-        Velocity = ToGodot(velocity);
-        Drift = Vector3.Zero;
+        Velocity = velocity.ToGodot();
         return new Vector3(body.X, body.Y + EyeHeight, body.Z);
     }
 
@@ -113,10 +105,10 @@ public sealed class PlayerMotor
         }
         var lift = new Num.Vector3(0, EyeHeight, 0);
         var world = Shapes(grids);
-        var (body, velocity) = RiderCollision.Board(ToNumerics(eye) - lift, ToNumerics(Velocity), Shape(ship), world, _ships,
+        var (body, velocity) = RiderCollision.Board(eye.ToNumerics() - lift, Velocity.ToNumerics(), Shape(ship), world, _ships,
             Settings.GameSettings.Cvars.Float(Simulation.Settings.Cvars.PlayerPushoutMax));
-        Velocity = ToGodot(velocity);
-        return ToGodot(body + lift);
+        Velocity = velocity.ToGodot();
+        return (body + lift).ToGodot();
     }
 
     static IGridShape Shape(BlockGrid grid) => GridSet.Shape(grid);
@@ -131,7 +123,7 @@ public sealed class PlayerMotor
     /// any angle.
     /// </summary>
     static (Num.Vector3 Center, Num.Vector3 HalfExtents) LocalBody(BlockGrid grid, Vector3 bodyCenter) =>
-        (ToNumerics(grid.ToLocal(bodyCenter)), HalfExtents);
+        (grid.ToLocal(bodyCenter).ToNumerics(), HalfExtents);
 
     /// <summary>Whether <paramref name="grid"/> has a solid cell within <paramref name="reach"/> of the eye (a cube of
     /// that half size, as the body is): the boarding test.</summary>
@@ -168,7 +160,7 @@ public sealed class PlayerMotor
     /// <summary>Whether a player with the eye at world <paramref name="eye"/> would be inside a block of the world or
     /// any ship: a respawn point has to be free.</summary>
     public static bool Blocked(Vector3 eye, GridSet grids) =>
-        RiderCollision.Blocked(ToNumerics(eye - new Vector3(0, EyeHeight, 0)), Shape(grids.World),
+        RiderCollision.Blocked((eye - new Vector3(0, EyeHeight, 0)).ToNumerics(), Shape(grids.World),
             grids.Ships.Select(s => (IGridShape)Shape(s)).ToList());
 
     /// <summary>Whether a block at grid-local <paramref name="cell"/> of <paramref name="grid"/> would be in the body.</summary>
@@ -182,9 +174,6 @@ public sealed class PlayerMotor
     /// <summary>True when any cell <paramref name="contains"/> accepts intersects the body: placing a multi-block, or a
     /// door about to move into new cells.</summary>
     public static bool BodyOverlaps(Vector3 eye, Func<Vector3I, bool> contains) =>
-        VoxelCollider.Overlaps(ToNumerics(eye) - new Num.Vector3(0, EyeHeight, 0), HalfExtents,
+        VoxelCollider.Overlaps(eye.ToNumerics() - new Num.Vector3(0, EyeHeight, 0), HalfExtents,
             (x, y, z) => contains(new Vector3I(x, y, z)));
-
-    static Num.Vector3 ToNumerics(Vector3 v) => new(v.X, v.Y, v.Z);
-    static Vector3 ToGodot(Num.Vector3 v) => new(v.X, v.Y, v.Z);
 }

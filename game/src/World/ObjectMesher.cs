@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Godot;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Grids;
 using OpenCorneroids.Simulation.Shapes;
 using Num = System.Numerics;
@@ -98,30 +99,22 @@ public static class ObjectMesher
 
 /// <summary>
 /// Ours, for speed: each object model's arrays (<see cref="ObjectMesher.Part"/>), built once per block, orientation and
-/// power state, so placing or loading a hundred thrusters meshes the thruster once. Shared by every grid of a world; a
-/// different palette, atlas or texture mapping (another world) starts it over.
+/// power state, so placing or loading a hundred thrusters meshes the thruster once. Owned per play session (never held
+/// in a static field, so GPU textures and materials are never pinned past world exit) and shared across grids of that
+/// world.
 /// </summary>
 public sealed class ObjectPartCache
 {
-    readonly Dictionary<(ushort Block, int Orientation, bool Active), MeshPart> _parts = new();
-    BlockPalette? _palette;
-    BlockTextures? _textures;
-    TextureMapping _mapping;
+    readonly ScopedPartCache<(BlockPalette Palette, BlockTextures Textures, TextureMapping Mapping), (ushort Block, int Orientation, bool Active), MeshPart> _cache = new();
+
+    public int Count => _cache.Count;
 
     /// <summary>The block's model at origin zero, turned by <paramref name="o"/>, with its powered or unpowered textures.</summary>
     public MeshPart Get(BlockPalette palette, BlockTextures textures, TextureMapping mapping, ushort block, BlockShape shape,
-        Orientation o, bool active)
-    {
-        if (!ReferenceEquals(palette, _palette) || !ReferenceEquals(textures, _textures) || mapping != _mapping)
-        {
-            _parts.Clear();
-            _palette = palette;
-            _textures = textures;
-            _mapping = mapping;
-        }
-        var key = (block, o.Index, active);
-        if (!_parts.TryGetValue(key, out var part))
-            _parts[key] = part = ObjectMesher.Part(shape, Int3.Zero, o, mapping, textures, active);
-        return part;
-    }
+        Orientation o, bool active) =>
+        _cache.GetOrAdd((palette, textures, mapping), (block, o.Index, active),
+            () => ObjectMesher.Part(shape, Int3.Zero, o, mapping, textures, active));
+
+    /// <summary>Drops all cached parts and releases references to the world's palette and textures.</summary>
+    public void Clear() => _cache.Clear();
 }

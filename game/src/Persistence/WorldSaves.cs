@@ -1,7 +1,7 @@
-using System.Text;
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Discovery;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Persistence;
 
 namespace OpenCorneroids.Game.Persistence;
@@ -77,7 +77,7 @@ public static class WorldSaves
         {
             if (Directory.Exists(Folder))
             {
-                var known = readable.Select(w => w.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var known = readable.Select(w => Path.GetFullPath(w.FilePath)).ToHashSet(PathComparisonRules.OsComparer);
                 damaged.AddRange(Directory.EnumerateFiles(Folder)
                     .Where(f => Path.GetExtension(f).Equals(WorldStore.Extension, StringComparison.OrdinalIgnoreCase) ||
                                 Path.GetExtension(f).Equals(".wrl", StringComparison.OrdinalIgnoreCase))
@@ -115,7 +115,7 @@ public static class WorldSaves
     {
         var worlds = List();
         var path = Path.GetFullPath(PathFor(name));
-        var match = worlds.FirstOrDefault(w => w.Name == name && w.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase))
+        var match = worlds.FirstOrDefault(w => w.Name == name && PathComparisonRules.PathsEqual(Path.GetFullPath(w.FilePath), path))
                     ?? worlds.FirstOrDefault(w => w.Name == name)
                     ?? worlds.FirstOrDefault(w => w.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                     ?? worlds.FirstOrDefault(w => Path.GetFileNameWithoutExtension(w.FilePath).Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -133,7 +133,7 @@ public static class WorldSaves
         var names = List().Select(w => w.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (int n = 1; ; n++)
         {
-            var name = $"Asteroid {n}";
+            var name = FormattableString.Invariant($"Asteroid {n}");
             if (!names.Contains(name) && !File.Exists(PathFor(name))) return name;
         }
     }
@@ -143,13 +143,6 @@ public static class WorldSaves
     /// and empty text gets a random seed. The hash is our own FNV-1a, not <see cref="string.GetHashCode()"/>, which
     /// changes between runs.
     /// </summary>
-    public static int ParseSeed(string text)
-    {
-        text = text.Trim();
-        if (text.Length == 0) return (int)(GD.Randi() & int.MaxValue);
-        if (int.TryParse(text, out var seed)) return seed;
-        uint hash = 2166136261;
-        foreach (var b in Encoding.UTF8.GetBytes(text)) hash = (hash ^ b) * 16777619;
-        return (int)hash;
-    }
+    public static int ParseSeed(string text) =>
+        InvariantParsing.ParseSeed(text, static () => (int)(GD.Randi() & int.MaxValue));
 }

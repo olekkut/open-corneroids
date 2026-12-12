@@ -26,7 +26,7 @@ public sealed class BlockPalette
     readonly Dictionary<int, ushort> _byItemId = new();
     readonly Dictionary<int, ushort> _byBlockId = new();
 
-    readonly record struct Entry(ItemDef Item, Rect2 Walls, Rect2 Top, Rect2 Bottom, bool Cutout, CellRect IconCell, BlockShape? Shape,
+    readonly record struct Entry(ItemDef Item, Rect2 Walls, Rect2 Top, Rect2 Bottom, bool Cutout, BlockShape? Shape,
         Rect2 InactiveWalls, Rect2 InactiveTop, Rect2 InactiveBottom, bool HasInactive, bool SeeThrough);
 
     public int Count => _entries.Count - 1;
@@ -57,8 +57,6 @@ public sealed class BlockPalette
     /// <summary>What the chunk mesher needs to know about a block to decide which faces it hides.</summary>
     public Simulation.Grids.FaceBlock FaceBlockOf(ushort index) =>
         index == Air ? default : new(index, _entries[index].Cutout, _entries[index].SeeThrough);
-
-    public CellRect IconCell(ushort index) => _entries[index].IconCell;
 
     /// <summary>The block's shape when it is placed as a world object, or null for a single-cell grid block.</summary>
     public BlockShape? Shape(ushort index) => _entries[index].Shape;
@@ -145,7 +143,7 @@ public sealed class BlockPalette
             var inactive = block.Inactive is { } off && off.Faces.All(f => grid.Contains(f.Rect) && grid.Classify(f.Rect) != AlphaClass.Empty)
                 ? off : faces;
             palette._entries.Add(new Entry(item,
-                textures.Uv(faces.Walls), textures.Uv(faces.Top), textures.Uv(faces.Bottom), cutout, faces.Walls,
+                textures.Uv(faces.Walls), textures.Uv(faces.Top), textures.Uv(faces.Bottom), cutout,
                 shape.IsSingleCell ? null : shape,
                 textures.Uv(inactive.Walls), textures.Uv(inactive.Top), textures.Uv(inactive.Bottom), !ReferenceEquals(inactive, faces),
                 SeeThrough: Simulation.Grids.FaceVisibility.IsSeeThroughKind(item.Kind)));

@@ -1,33 +1,41 @@
+using System.Globalization;
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Discovery;
 using OpenCorneroids.Game.Content;
 using OpenCorneroids.Game.Persistence;
+using OpenCorneroids.Game.Settings;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Persistence;
+using Rules = OpenCorneroids.Simulation.Settings.Cvars;
 
 namespace OpenCorneroids.Game.Ui;
 
 /// <summary>
 /// The main menu, as in the original: a small grey window over a flight through stars and space dust, with
-/// Singleplayer (the "Choose world" window, and "Create new world" from it), Multiplayer (not there yet), Options and
-/// Exit game. Ours: the damaged-save handling, seeds, texture packs and creative worlds of the earlier menu.
+/// Singleplayer (the "Choose world" window, and "Create new world" from it), Multiplayer (Join game, Host game,
+/// Player setup), Options and Exit game. Ours: the damaged-save handling, seeds, texture packs and creative worlds.
 /// </summary>
 public partial class MainMenu : Control
 {
     public event Action<NewWorldSettings>? NewWorldRequested;
     /// <summary>The save file to load.</summary>
     public event Action<string>? LoadRequested;
+    /// <summary>Ours: join a remote multiplayer server at (host, port).</summary>
+    public event Action<string, int>? JoinRequested;
+    /// <summary>Ours: load an existing saved world and host it as a listen server on the chosen UDP port.</summary>
+    public event Action<string, int>? HostLoadRequested;
+    /// <summary>Ours: create a new world and immediately host it as a listen server on the chosen UDP port.</summary>
+    public event Action<NewWorldSettings, int>? HostNewWorldRequested;
 
     static readonly Color ErrorColor = new(1f, 0.55f, 0.5f);
 
     ContentLibrary _library = null!;
-    IReadOnlyList<string> _roots = [];
 
     public void Setup(ContentLibrary library, IReadOnlyList<string> roots, string? error)
     {
         _library = library;
-        _roots = roots;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
         AddChild(new MenuBackground { Name = "Background" });
@@ -43,9 +51,7 @@ public partial class MainMenu : Control
         menu.Back = () => { };   // Esc does nothing on the main menu, as in the original
         menu.Body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
         menu.AddButton("Singleplayer", ChooseWorld);
-        var multiplayer = menu.AddButton("Multiplayer", () => { });
-        multiplayer.Disabled = true;
-        multiplayer.TooltipText = "Not in this version yet";
+        menu.AddButton("Multiplayer", OpenMultiplayer);
         menu.AddButton("Options", () => OptionsMenu.Open(this));
         menu.Body.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
         menu.AddButton("Exit game", () => MenuOverlay.Ask(this, "Exit Open Corneroids?", () => GetTree().Quit()));
@@ -71,10 +77,220 @@ public partial class MainMenu : Control
         {
             case "choose": ChooseWorld(); break;
             case "create": ChooseWorld(); CreateWorld(); break;
+            case "multiplayer": OpenMultiplayer(); break;
+            case "join": OpenMultiplayer(); OpenJoinGame(); break;
+            case "host": OpenMultiplayer(); OpenHostGame(); break;
             case "options": OptionsMenu.Open(this); break;
-            case "gameplay" or "graphics" or "controls": OptionsMenu.Open(this); OptionsMenu.OpenPage(this, page); break;
-            default: GD.PushWarning($"--menu: unknown page '{page}' (choose, create, options, gameplay, graphics, controls)"); break;
+            case "gameplay" or "graphics" or "controls" or "network" or "sounds": OptionsMenu.Open(this); OptionsMenu.OpenPage(this, page); break;
+            default: GD.PushWarning($"--menu: unknown page '{page}' (choose, create, multiplayer, join, host, options, gameplay, graphics, controls, network, sounds)"); break;
         }
+    }
+
+    // ---- Multiplayer (as in the original: Join game, Host game, Player setup, Back) ----
+
+    void OpenMultiplayer()
+    {
+        var page = MenuOverlay.Create("Multiplayer", new Vector2(300, 225));
+        page.Body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
+        page.AddButton("Join game", OpenJoinGame);
+        page.AddButton("Host game", OpenHostGame);
+        page.AddButton("Player setup", () => OptionsMenu.OpenPage(this, "network"));
+        page.Body.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        page.AddButton("Back", page.Close);
+        AddChild(page);
+    }
+
+    void OpenJoinGame()
+    {
+        var cvars = GameSettings.Cvars;
+        var page = MenuOverlay.Create("Join game", new Vector2(520, 240));
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 16);
+        grid.AddThemeConstantOverride("v_separation", 12);
+        page.Body.AddChild(grid);
+
+        var defaultAddr = NetEndpointParser.Format("127.0.0.1", cvars.Int(Rules.Port));
+        var addressBox = ClassicWidgets.TextBox(defaultAddr, maxLength: 128);
+        addressBox.CustomMinimumSize = new Vector2(320, 30);
+        addressBox.PlaceholderText = NetEndpointParser.Format("127.0.0.1", NetEndpointParser.DefaultPort);
+        AddRow(grid, "Server address:", addressBox);
+
+        var nameBox = ClassicWidgets.TextBox(cvars.GetString(Rules.PlayerName), maxLength: Rules.PlayerName.MaxLength);
+        nameBox.CustomMinimumSize = new Vector2(320, 30);
+        nameBox.PlaceholderText = Rules.PlayerName.DefaultText;
+        AddRow(grid, "Player name:", nameBox);
+
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 20);
+        var connect = ClassicUi.Button("Connect", new Vector2(150, 25), 16);
+        var back = ClassicUi.Button("Back", new Vector2(150, 25), 16);
+
+        void TryConnect()
+        {
+            if (!NetEndpointParser.TryParse(addressBox.Text, cvars.Int(Rules.Port), out var host, out var port, out var addrError))
+            {
+                MenuOverlay.Tell(this, addrError ?? "Invalid server address.", "Error");
+                return;
+            }
+            if (!Rules.PlayerName.TryParseString(nameBox.Text, out var cleanName, out var nameError))
+            {
+                MenuOverlay.Tell(this, nameError ?? "Invalid player name.", "Error");
+                return;
+            }
+            cvars.SetString(Rules.PlayerName, cleanName);
+            GameSettings.WriteUserConfig();
+            page.Close();
+            JoinRequested?.Invoke(host, port);
+        }
+
+        connect.Pressed += TryConnect;
+        addressBox.TextSubmitted += _ => TryConnect();
+        nameBox.TextSubmitted += _ => TryConnect();
+        back.Pressed += page.Close;
+        buttons.AddChild(connect);
+        buttons.AddChild(back);
+
+        page.Body.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        page.Body.AddChild(buttons);
+        AddChild(page);
+        addressBox.GrabFocus();
+        addressBox.SelectAll();
+    }
+
+    void OpenHostGame()
+    {
+        var cvars = GameSettings.Cvars;
+        var page = MenuOverlay.Create("Host game", new Vector2(540, 620));
+        page.Body.AddChild(ClassicUi.Label("Worlds:", 16));
+        var list = ClassicWidgets.List(new Vector2(500, 220));
+        page.Body.AddChild(list);
+
+        var details = ClassicField.Create(10);
+        details.CustomMinimumSize = new Vector2(500, 86);
+        var detailBox = new VBoxContainer();
+        detailBox.AddThemeConstantOverride("separation", 4);
+        details.AddChild(detailBox);
+        var worldNameLabel = ClassicUi.Label("", 16);
+        var worldInfoLabel = ClassicUi.Label("", 13, new Color(1, 1, 1, 0.85f));
+        worldInfoLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        worldInfoLabel.CustomMinimumSize = new Vector2(470, 0);
+        detailBox.AddChild(worldNameLabel);
+        detailBox.AddChild(worldInfoLabel);
+        page.Body.AddChild(details);
+
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 18);
+        grid.AddThemeConstantOverride("v_separation", 10);
+        page.Body.AddChild(grid);
+
+        var portRow = new HBoxContainer();
+        portRow.AddThemeConstantOverride("separation", 10);
+        var portBox = ClassicWidgets.TextBox(cvars.Int(Rules.Port).ToString(CultureInfo.InvariantCulture), maxLength: 5);
+        portBox.CustomMinimumSize = new Vector2(110, 30);
+        portBox.PlaceholderText = NetEndpointParser.DefaultPort.ToString(CultureInfo.InvariantCulture);
+        var portHint = ClassicUi.Label(
+            FormattableString.Invariant($"({NetEndpointParser.MinListenPort}..{NetEndpointParser.MaxPort}, UDP)"),
+            14, new Color(1, 1, 1, 0.72f));
+        portHint.VerticalAlignment = VerticalAlignment.Center;
+        portRow.AddChild(portBox);
+        portRow.AddChild(portHint);
+        AddRow(grid, "Port:", portRow);
+
+        var maxPlayersSlider = ClassicSlider.Create(
+            Rules.MaxPlayers.Min, Rules.MaxPlayers.Max, 1, cvars.Int(Rules.MaxPlayers), 190,
+            v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture));
+        AddRow(grid, "Max players:", maxPlayersSlider);
+
+        var saved = new List<SavedWorld>();
+        var hostButton = ClassicUi.Button("Host!", new Vector2(150, 26), 16);
+
+        void Show(int index)
+        {
+            hostButton.Disabled = true;
+            if (index < 0 || index >= saved.Count)
+            {
+                worldNameLabel.Text = saved.Count == 0 ? "No saved worlds yet" : "";
+                worldInfoLabel.Text = saved.Count == 0 ? "Click Create new to create and host a new world." : "";
+                return;
+            }
+            var (path, world, problem) = saved[index];
+            worldNameLabel.Text = world?.Name ?? Path.GetFileNameWithoutExtension(path);
+            if (problem is not null)
+            {
+                worldInfoLabel.Text = $"Damaged save: {problem}";
+                return;
+            }
+            worldInfoLabel.Text = $"Itemset: {world!.Itemset.Name} [{world.Itemset.PackId}]  ·  Mode: {(world.Creative ? "creative" : "survival")}\n" +
+                                  $"Saved: {InvariantParsing.FormatSavedTimestamp(world.SavedAt.LocalDateTime)}";
+            hostButton.Disabled = false;
+        }
+
+        void Fill()
+        {
+            saved.Clear();
+            saved.AddRange(WorldSaves.ListChecked());
+            list.Clear();
+            foreach (var (path, world, problem) in saved)
+            {
+                var label = problem is null && world is not null ? world.Name : $"{Path.GetFileNameWithoutExtension(path)} (damaged)";
+                int row = list.AddItem(label.Length > 50 ? label[..50] : label);
+                if (problem is not null) list.SetItemCustomFgColor(row, ErrorColor);
+            }
+            int first = saved.FindIndex(w => !w.Damaged);
+            if (first >= 0) list.Select(first);
+            Show(first);
+        }
+
+        bool TryCommitHostSettings(out int port)
+        {
+            if (!NetEndpointParser.TryParseListenPort(portBox.Text, out port, out var portError))
+            {
+                MenuOverlay.Tell(this, portError ?? "Invalid listen port.", "Error");
+                return false;
+            }
+            int maxPlayers = Math.Clamp((int)Math.Round(maxPlayersSlider.Value), (int)Rules.MaxPlayers.Min, (int)Rules.MaxPlayers.Max);
+            cvars.ServerRulesLocked = false;
+            cvars.TrySet(Rules.Port, port, out _);
+            cvars.TrySet(Rules.MaxPlayers, maxPlayers, out _);
+            return true;
+        }
+
+        int Selected() => list.GetSelectedItems() is [var i, ..] ? i : -1;
+        void LaunchSelectedHost()
+        {
+            if (Selected() is not (var s and >= 0) || saved[s].Damaged) return;
+            if (!TryCommitHostSettings(out int port)) return;
+            page.Close();
+            HostLoadRequested?.Invoke(saved[s].FilePath, port);
+        }
+
+        list.ItemSelected += i => Show((int)i);
+        list.ItemActivated += _ => LaunchSelectedHost();
+        hostButton.Pressed += LaunchSelectedHost;
+
+        var createNew = ClassicUi.Button("Create new", new Vector2(150, 26), 16);
+        createNew.Pressed += () =>
+        {
+            if (!TryCommitHostSettings(out int port)) return;
+            CreateWorld(settings =>
+            {
+                page.Close();
+                HostNewWorldRequested?.Invoke(settings, port);
+            });
+        };
+        var back = ClassicUi.Button("Back", new Vector2(120, 26), 16);
+        back.Pressed += page.Close;
+
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 14);
+        buttons.AddChild(hostButton);
+        buttons.AddChild(createNew);
+        buttons.AddChild(back);
+
+        page.Body.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        page.Body.AddChild(buttons);
+        AddChild(page);
+        Fill();
     }
 
     // ---- Choose world ----
@@ -137,7 +353,7 @@ public partial class MainMenu : Control
                 return;
             }
             info.Text = $"Itemset: {world!.Itemset.Name} [{world.Itemset.PackId}]\n" +
-                        $"Saved: {world.SavedAt.LocalDateTime:yyyy-MM-dd HH:mm}\n" +
+                        $"Saved: {InvariantParsing.FormatSavedTimestamp(world.SavedAt.LocalDateTime)}\n" +
                         $"Mode: {(world.Creative ? "creative" : "survival")}" +
                         (Path.GetFileName(path).Equals(WorldStore.FileNameFor(world.Name), StringComparison.OrdinalIgnoreCase)
                             ? "" : $"\nFile: {Path.GetFileName(path)}");
@@ -149,7 +365,7 @@ public partial class MainMenu : Control
         play.Pressed += () => { if (Selected() is var s and >= 0) LoadRequested?.Invoke(saved[s].FilePath); };
 
         var create = ClassicUi.Button("Create new", new Vector2(280, 25), 16);
-        create.Pressed += CreateWorld;
+        create.Pressed += () => CreateWorld();
         var remove = ClassicUi.Button("Remove selected", new Vector2(280, 25), 16);
         remove.Pressed += () =>
         {
@@ -187,7 +403,7 @@ public partial class MainMenu : Control
 
     // ---- Create new world ----
 
-    void CreateWorld()
+    void CreateWorld(Action<NewWorldSettings>? onCreated = null)
     {
         var page = MenuOverlay.Create("Create new world", new Vector2(460, 350));
         var grid = new GridContainer { Columns = 2 };
@@ -206,7 +422,7 @@ public partial class MainMenu : Control
         AddRow(grid, "Itemset:", itemsets);
 
         // Ours: the seed, texture packs and creative rules.
-        var seed = ClassicWidgets.TextBox(((int)(GD.Randi() % 1_000_000)).ToString());
+        var seed = ClassicWidgets.TextBox(((int)(GD.Randi() % 1_000_000)).ToString(CultureInfo.InvariantCulture));
         seed.PlaceholderText = "number or any text; empty for random";
         AddRow(grid, "Seed:", seed);
 
@@ -243,8 +459,10 @@ public partial class MainMenu : Control
                 return;
             }
             page.Close();
-            NewWorldRequested?.Invoke(new NewWorldSettings(order[itemsets.Selected], packs.Where(p => p.Box.Checked).Select(p => p.Pack).ToList(),
-                name, WorldSaves.ParseSeed(seed.Text), creative.Checked));
+            var settings = new NewWorldSettings(order[itemsets.Selected], packs.Where(p => p.Box.Checked).Select(p => p.Pack).ToList(),
+                name, WorldSaves.ParseSeed(seed.Text), creative.Checked);
+            if (onCreated is not null) onCreated(settings);
+            else NewWorldRequested?.Invoke(settings);
         };
         nameBox.TextSubmitted += _ => ok.EmitSignal(BaseButton.SignalName.Pressed);
         cancel.Pressed += page.Close;

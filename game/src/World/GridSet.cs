@@ -1,5 +1,9 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
+using OpenCorneroids.Simulation.Audio;
+using OpenCorneroids.Simulation.GameRules;
+using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
 using ShipLaunch = OpenCorneroids.Simulation.Ships.Launch;
 using Orientation = OpenCorneroids.Simulation.Shapes.Orientation;
@@ -59,7 +63,7 @@ public sealed partial class GridSet
     public ShipGrid AddShip(int size = ShipLaunch.ShipGridSize)
     {
         var ship = new ShipGrid(size) { Name = $"Ship_{_nextShip++}", AutoCloseDoors = World.AutoCloseDoors };
-        ship.Initialize(World.Palette, World.Textures, World.Mapping);
+        ship.Initialize(World.Palette, World.Textures, World.Mapping, World.Parts);
         _shipParent.AddChild(ship);
         _ships.Add(ship);
         return ship;
@@ -69,7 +73,7 @@ public sealed partial class GridSet
     public ShipGrid AddAsteroid(int size = ShipLaunch.ShipGridSize)
     {
         var ship = new ShipGrid(size) { Name = "Asteroid", IsAsteroid = true, AutoCloseDoors = false };
-        ship.Initialize(World.Palette, World.Textures, World.Mapping);
+        ship.Initialize(World.Palette, World.Textures, World.Mapping, World.Parts);
         _shipParent.AddChild(ship);
         _ships.Add(ship);
         return ship;
@@ -78,7 +82,7 @@ public sealed partial class GridSet
     public void RemoveShip(ShipGrid ship)
     {
         if (!_ships.Remove(ship)) return;
-        ship.QueueFree();
+        NodeLifetime.FreeSafely(ship);
     }
 
     /// <summary>
@@ -87,6 +91,9 @@ public sealed partial class GridSet
     /// </summary>
     public event Action<Vector3, IReadOnlyList<ItemStack>>? ContentsSpilled;
 
+    /// <summary>Ours: raised right after a block or multi-cell object is broken on any grid (for multiplayer sync).</summary>
+    public event Action<BlockTarget>? BlockBroken;
+
     /// <summary>
     /// Breaks a target in whichever grid it is; a ship left with no blocks at all goes away. A chest's contents come out
     /// first (<see cref="ContentsSpilled"/>).
@@ -94,8 +101,10 @@ public sealed partial class GridSet
     public void Break(BlockTarget target)
     {
         var contents = target.Grid.Containers.Remove(target.Object?.Origin ?? target.Cell.ToInt3());
-        var centre = contents.Count > 0 ? CentreOf(target) : Vector3.Zero;
+        var centre = CentreOf(target);
         target.Grid.Break(target);
+        BlockBroken?.Invoke(target);
+        SoundSystem.Current?.PlayWorld(SoundCue.BlockBreak, centre);
         if (contents.Count > 0) ContentsSpilled?.Invoke(centre, contents);
         if (target.Grid is ShipGrid ship && ship.IsEmpty) RemoveShip(ship);
     }
@@ -233,6 +242,21 @@ public sealed partial class GridSet
         return (origin + dir * along).DistanceSquaredTo(center) <= radius * radius;
     }
 
+    /// <summary>Total voxel cell capacity across all active ships.</summary>
+    public long FleetCellCount()
+    {
+        long shipCells = 0;
+        for (int i = 0; i < _ships.Count; i++)
+        {
+            long size = _ships[i].GridSize;
+            shipCells += size * size * size;
+        }
+        return shipCells;
+    }
+
+    /// <summary>Returns why another ship cannot join the fleet, or null when within limits.</summary>
+    public string? FleetProblem() => ShipLaunch.FleetProblem(_ships.Count, FleetCellCount());
+
     /// <summary>
     /// E on a console of the static world: the structure attached to it (<see cref="Structure.Collect"/>, stopping at
     /// asteroid rock and minerals, multi-blocks included) leaves the world and becomes a new ship at the same world
@@ -243,9 +267,7 @@ public sealed partial class GridSet
     public (ShipGrid? Ship, string Message) LaunchShip(BlockTarget console)
     {
         if (console.Grid != World) return (null, "That console is already part of a ship");
-        long shipCells = 0;
-        foreach (var existing in _ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
-        if (ShipLaunch.FleetProblem(_ships.Count, shipCells) is { } full) return (null, full);
+        if (FleetProblem() is { } full) return (null, full);
         var world = World;
         var palette = Palette;
         var start = console.Object is { } consoleObject ? consoleObject.ModelCells.OrderBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Z).First() : console.Cell;
@@ -368,21 +390,35 @@ public sealed partial class GridSet
     /// Places a block in empty space when no existing grid is within <see cref="ConsoleBinding.MaxAttachmentDistance"/>,
     /// starting a new floating ship whose first block sits centred at <paramref name="worldPos"/>.
     /// </summary>
-    public (ShipGrid? Ship, string? Problem) CreateFloatingShip(ushort block, Vector3 worldPos, Orientation orientation)
+    public (ShipGrid? Ship, string? Problem) CreateFloatingShip(ushort block, Vector3 worldPos, Orientation orientation, Func<bool>? pay = null)
     {
-        long shipCells = 0;
-        foreach (var existing in _ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
-        if (ShipLaunch.FleetProblem(_ships.Count, shipCells) is { } full) return (null, full);
-
-        var origin = new Vector3I(ShipLaunch.ShipGridSize / 2, ShipLaunch.ShipGridSize / 2, ShipLaunch.ShipGridSize / 2);
         var shape = Palette.Shape(block);
-        var size = shape is not null ? (Vector3)shape.RotatedSize(orientation).ToGodot() : Vector3.One;
-        var ship = AddShip();
-        ship.Position = worldPos - ((Vector3)origin + size * 0.5f);
-        if (shape is not null)
-            ship.AddObject(block, origin.ToInt3(), orientation);
-        else
-            ship.Set(origin, block, orientation);
-        return (ship, null);
+        var rotatedSize = shape?.RotatedSize(orientation) ?? new Int3(1, 1, 1);
+
+        ShipGrid? created = null;
+        var (_, problem) = FloatingShipPlacement.TryExecute(
+            rotatedSize,
+            _ships.Count,
+            FleetCellCount(),
+            pay ?? (() => true),
+            originInt =>
+            {
+                var origin = originInt.ToGodot();
+                var size = (Vector3)rotatedSize.ToGodot();
+                var ship = AddShip();
+                ship.Position = worldPos - ((Vector3)origin + size * 0.5f);
+                bool placed = shape is not null
+                    ? ship.AddObject(block, originInt, orientation) is not null
+                    : ship.Set(origin, block, orientation);
+                if (!placed)
+                {
+                    RemoveShip(ship);
+                    return false;
+                }
+                created = ship;
+                return true;
+            },
+            ShipLaunch.ShipGridSize);
+        return (created, problem);
     }
 }

@@ -126,8 +126,8 @@ public sealed class RigidBodyState
         ArgumentNullException.ThrowIfNull(mass);
         if (!float.IsFinite(dt) || dt <= 0) return;
         dt = Math.Min(dt, MaxStep);
-        force = Finite(force);
-        torque = Finite(torque);
+        force = VectorMath.FiniteOrZero(force);
+        torque = VectorMath.FiniteOrZero(torque);
         linearDamping = float.IsFinite(linearDamping) ? Math.Max(0, linearDamping) : 0;
         angularDamping = float.IsFinite(angularDamping) ? Math.Max(0, angularDamping) : 0;
 
@@ -179,8 +179,8 @@ public sealed class RigidBodyState
         var l = limits ?? ShipLimits.Original;
         if (!float.IsFinite(dt) || dt <= 0) return;
         dt = Math.Min(dt, MaxStep);
-        force = Finite(force);
-        torque = Finite(torque);
+        force = VectorMath.FiniteOrZero(force);
+        torque = VectorMath.FiniteOrZero(torque);
 
         int steps = Math.Max(1, (int)MathF.Ceiling(dt / MaxSubStep - 1e-4f));
         float h = dt / steps;
@@ -213,6 +213,8 @@ public sealed class RigidBodyState
 
     static Vector3 SlowDown(Vector3 v, float delta, float stopThreshold)
     {
+        if (!(delta > 0) || !float.IsFinite(delta))
+            return v;
         float length = v.Length();
         if (length <= stopThreshold || length - delta <= stopThreshold)
             return Vector3.Zero;
@@ -243,6 +245,4 @@ public sealed class RigidBodyState
         float length = q.Length();
         return length > 1e-6f && float.IsFinite(length) ? Quaternion.Multiply(q, 1f / length) : Quaternion.Identity;
     }
-
-    static Vector3 Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z) ? v : Vector3.Zero;
 }

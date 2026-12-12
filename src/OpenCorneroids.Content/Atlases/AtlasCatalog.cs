@@ -36,7 +36,7 @@ public sealed class AtlasCatalog
             Read(layer, BlockRegistryPath, "blockTextureAtlases", AtlasKind.Blocks, catalog._blocks, diagnostics, optional: false);
             Read(layer, SpriteRegistryPath, "spriteTextureAtlases", AtlasKind.Sprites, catalog._sprites, diagnostics, optional: false);
 
-            // Also discover any additional atlases defined in sibling XML files (e.g. PasterLakBlocks.xml, PasterLakSprites.xml)
+            // Also discover any additional atlases defined in sibling XML files shipped by mods.
             foreach (var path in layer.List("Textures/Blocks", ".xml"))
             {
                 if (!string.Equals(path, BlockRegistryPath, StringComparison.OrdinalIgnoreCase))

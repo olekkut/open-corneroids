@@ -267,4 +267,29 @@ public class CvarStoreTests
         body.StepOriginal(Vector3.Zero, Vector3.Zero, MassProperties.Empty, 0.1f, thrustersFiring: true, ShipLimits.From(store));
         Assert.Equal(5f, body.LinearVelocity.Length(), 3);
     }
+
+    [Theory]
+    [InlineData(double.NaN, "NaN")]
+    [InlineData(double.PositiveInfinity, "Infinity")]
+    [InlineData(double.NegativeInfinity, "-Infinity")]
+    public void TrySet_NonFiniteValues_RejectedForBoolAndCleanMessageForInt(double badValue, string expectedToken)
+    {
+        var store = new CvarStore();
+
+        Assert.False(store.TrySet(Cvars.Cheats, badValue, out var boolError));
+        Assert.False(store.CheatsEnabled);
+        Assert.False(store.CheatsUsed);
+        Assert.NotNull(boolError);
+        Assert.Contains(expectedToken, boolError);
+
+        Assert.False(store.TrySet(Cvars.TorchLimit, badValue, out var intError));
+        Assert.Equal(Cvars.TorchLimit.Default, store.Get(Cvars.TorchLimit));
+        Assert.NotNull(intError);
+        Assert.Contains(expectedToken, intError);
+        Assert.DoesNotContain("-9223372036854775808", intError);
+
+        Assert.Equal(expectedToken, Cvars.Cheats.Format(badValue));
+        Assert.Equal(expectedToken, Cvars.TorchLimit.Format(badValue));
+        Assert.Equal(expectedToken, Cvars.Fov.Format(badValue));
+    }
 }

@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Simulation.GameRules;
 using Rules = OpenCorneroids.Simulation.Settings.Cvars;
 
 namespace OpenCorneroids.Game.Settings;
@@ -10,12 +11,12 @@ namespace OpenCorneroids.Game.Settings;
 /// </summary>
 public static class Visuals
 {
-    public const string LightGroup = "dynamic_lights";
+    public const string LightGroup = DynamicLightRules.LightGroup;
     public const string ChunkGroup = "view_distance";
 
     static Simulation.Settings.CvarStore Cvars => GameSettings.Cvars;
 
-    public static bool LightingOn => Cvars.Bool(Rules.Lighting);
+    public static bool LightingOn => DynamicLightRules.InitialVisible(Cvars);
 
     /// <summary>Metres blocks are drawn to: 8 × the original's view distance (Short 400, Medium 800, Far 1200). Ours.</summary>
     public static float DrawDistance => Cvars.Int(Rules.ViewDistance) * 8f;
@@ -23,8 +24,7 @@ public static class Visuals
     /// <summary>Marks a light as dynamic: hidden while lighting is off.</summary>
     public static T Light<T>(T light) where T : Light3D
     {
-        light.AddToGroup(LightGroup);
-        light.Visible = LightingOn;
+        DynamicLightRules.RegisterLight(Cvars, g => light.AddToGroup(g), v => light.Visible = v);
         return light;
     }
 
@@ -54,7 +54,11 @@ public static class Visuals
     /// <summary>Re-applies a changed setting to everything in <paramref name="tree"/>.</summary>
     public static void Changed(SceneTree tree, Simulation.Settings.Cvar cvar, Godot.Environment? environment)
     {
-        if (cvar == Rules.Lighting) tree.CallGroup(LightGroup, Node3D.MethodName.SetVisible, LightingOn);
+        if (cvar == Rules.Lighting)
+        {
+            tree.CallGroup(LightGroup, Node3D.MethodName.SetVisible, LightingOn);
+            World.BlockGrid.LightingChanged();
+        }
         else if (cvar == Rules.ViewDistance) tree.CallGroup(ChunkGroup, GeometryInstance3D.MethodName.SetVisibilityRangeEnd, DrawDistance);
         else if ((cvar == Rules.Ssao || cvar == Rules.Gamma) && environment is not null) Apply(environment);
     }

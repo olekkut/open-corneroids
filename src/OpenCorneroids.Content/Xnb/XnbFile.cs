@@ -42,9 +42,16 @@ public sealed class XnbFile
     {
         get
         {
-            var reader = OpenPrimary();
-            int index = reader.Read7BitEncodedInt();
-            return index == 0 ? null : ShortName(index);
+            try
+            {
+                using var reader = OpenPrimary();
+                int index = reader.Read7BitEncodedInt();
+                return index == 0 ? null : ShortName(index);
+            }
+            catch (Exception e) when (e is FormatException or EndOfStreamException)
+            {
+                throw new InvalidDataException("XNB primary reader index is malformed or cut short.", e);
+            }
         }
     }
 
@@ -98,18 +105,25 @@ public sealed class XnbFile
             content = file[10..];
         }
 
-        using var reader = new BinaryReader(new MemoryStream(content, writable: false), Encoding.UTF8);
-        int readerCount = reader.Read7BitEncodedInt();
-        if (readerCount is < 0 or > 1024) throw new InvalidDataException($"XNB lists {readerCount} type readers.");
-        var readers = new List<string>(readerCount);
-        for (int i = 0; i < readerCount; i++)
+        try
         {
-            readers.Add(reader.ReadString());
-            reader.ReadInt32();   // reader version
+            using var reader = new BinaryReader(new MemoryStream(content, writable: false), Encoding.UTF8);
+            int readerCount = reader.Read7BitEncodedInt();
+            if (readerCount is < 0 or > 1024) throw new InvalidDataException($"XNB lists {readerCount} type readers.");
+            var readers = new List<string>(readerCount);
+            for (int i = 0; i < readerCount; i++)
+            {
+                readers.Add(reader.ReadString());
+                reader.ReadInt32();   // reader version
+            }
+            int shared = reader.Read7BitEncodedInt();
+            if (shared < 0) throw new InvalidDataException("XNB shared resource count is negative.");
+            return new XnbFile(content, readers, shared, (int)reader.BaseStream.Position);
         }
-        int shared = reader.Read7BitEncodedInt();
-        if (shared < 0) throw new InvalidDataException("XNB shared resource count is negative.");
-        return new XnbFile(content, readers, shared, (int)reader.BaseStream.Position);
+        catch (Exception e) when (e is FormatException or EndOfStreamException)
+        {
+            throw new InvalidDataException("XNB header is malformed or cut short.", e);
+        }
     }
 
     static byte[] Decompress(ReadOnlySpan<byte> data, int size)

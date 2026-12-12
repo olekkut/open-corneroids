@@ -701,4 +701,31 @@ public class CorneroidsWrlReaderTests
         Assert.Equal(19, asteroids.Count);
         Assert.All(asteroids, a => Assert.Equal("Asteroid", a.Name));
     }
+
+    [Theory]
+    [InlineData(MathF.PI / 2f, 0f)]
+    [InlineData(MathF.PI / 2f, MathF.PI / 2f)]
+    [InlineData(MathF.PI / 2f, -MathF.PI / 2f)]
+    [InlineData(MathF.PI / 2f, MathF.PI)]
+    [InlineData(-MathF.PI / 2f, 0f)]
+    [InlineData(-MathF.PI / 2f, MathF.PI / 2f)]
+    [InlineData(-MathF.PI / 2f, -MathF.PI / 2f)]
+    [InlineData(-MathF.PI / 2f, MathF.PI)]
+    public void QuaternionToEulerYxz_AtGimbalLock_PreservesYaw(float expectedPitch, float expectedYaw)
+    {
+        var q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, expectedYaw)
+              * Quaternion.CreateFromAxisAngle(Vector3.UnitX, expectedPitch);
+
+        var (pitch, yaw, roll) = CorneroidsWrlReader.QuaternionToEulerYxz(q);
+
+        Assert.True(MathF.Abs(pitch - expectedPitch) < 1e-3f, $"Pitch mismatch: expected {expectedPitch}, got {pitch}.");
+        Assert.Equal(0f, roll, 4);
+        float yawDiff = MathF.Abs(MathF.Atan2(MathF.Sin(yaw - expectedYaw), MathF.Cos(yaw - expectedYaw)));
+        Assert.True(yawDiff < 1e-4f, $"Gimbal-lock yaw mismatch for pitch={expectedPitch}, expected={expectedYaw}, got={yaw}.");
+
+        var rebuilt = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw)
+                    * Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch)
+                    * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll);
+        Assert.True(MathF.Abs(Quaternion.Dot(q, rebuilt)) > 0.9999f, $"Reconstructed quaternion {rebuilt} does not match {q}.");
+    }
 }

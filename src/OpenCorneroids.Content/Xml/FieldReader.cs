@@ -111,7 +111,7 @@ internal sealed class FieldReader(string file, DiagnosticBag diagnostics)
     float ParseFloat(string text, XObject at, float fallback)
     {
         var s = text.Trim();
-        if (float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) return value;
+        if (float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && float.IsFinite(value)) return value;
         Report(Severity.Warning, Codes.BadNumber, $"'{s}' is not a number; using {fallback.ToString(CultureInfo.InvariantCulture)}", at);
         return fallback;
     }

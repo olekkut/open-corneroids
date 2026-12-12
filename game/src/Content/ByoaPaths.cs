@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.Content;
 
@@ -27,7 +28,7 @@ public static class ByoaPaths
         {
             if (string.IsNullOrEmpty(path) || !Directory.Exists(path)) return;
             var full = Path.GetFullPath(path);
-            if (!roots.Contains(full, StringComparer.OrdinalIgnoreCase)) roots.Add(full);
+            if (!roots.Contains(full, PathComparisonRules.OsComparer)) roots.Add(full);
         }
 
         Add(args.ByoaDir);

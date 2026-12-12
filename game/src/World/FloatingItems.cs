@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 
 namespace OpenCorneroids.Game.World;
@@ -48,12 +49,13 @@ public partial class FloatingItems : Node3D
     ItemsetDef _itemset = null!;
     ItemIcons _icons = null!;
     Func<Vector3> _player = null!;
+    Func<bool>? _playerDead;
 
     /// <summary>Raised when an item reaches the player, with its name and count, for the HUD.</summary>
     public event Action<string, int>? PickedUp;
 
-    public void Setup(Inventory inventory, ItemsetDef itemset, ItemIcons icons, Func<Vector3> player) =>
-        (_inventory, _itemset, _icons, _player) = (inventory, itemset, icons, player);
+    public void Setup(Inventory inventory, ItemsetDef itemset, ItemIcons icons, Func<Vector3> player, Func<bool>? playerDead = null) =>
+        (_inventory, _itemset, _icons, _player, _playerDead) = (inventory, itemset, icons, player, playerDead);
 
     public int Count => _items.Count;
 
@@ -98,12 +100,18 @@ public partial class FloatingItems : Node3D
     public override void _Process(double delta)
     {
         var player = _player();
+        bool playerDead = _playerDead?.Invoke() == true;
         for (int i = _items.Count - 1; i >= 0; i--)
         {
             var item = _items[i];
             item.Age += delta;
             if (item.Flying >= 0)
             {
+                if (!FloatingPickupRules.CanContinuePickup(playerDead))
+                {
+                    item.Flying = -1;
+                    continue;
+                }
                 item.Flying += delta;
                 float t = (float)Math.Min(1, item.Flying / FlightSeconds);
                 item.Sprite.GlobalPosition = item.From.Lerp(player, t);
@@ -127,8 +135,13 @@ public partial class FloatingItems : Node3D
                 continue;
             }
             if (item.Velocity != System.Numerics.Vector3.Zero) Move(item, delta);
-            if (item.Age < item.PickupDelay) continue;
-            if (item.Sprite.GlobalPosition.DistanceTo(player) <= PickupReach && _inventory.CanPickUp(item.ItemId, item.Quantity, PickUpWhole))
+            if (FloatingPickupRules.CanStartPickup(
+                    item.Age,
+                    item.PickupDelay,
+                    playerDead,
+                    item.Sprite.GlobalPosition.DistanceTo(player),
+                    PickupReach,
+                    _inventory.CanPickUp(item.ItemId, item.Quantity, PickUpWhole)))
             {
                 item.Flying = 0;
                 item.Velocity = System.Numerics.Vector3.Zero;

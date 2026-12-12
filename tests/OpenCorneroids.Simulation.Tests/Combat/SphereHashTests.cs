@@ -109,6 +109,18 @@ public class SphereHashTests
     }
 
     [Fact]
+    public void Add_HugeFiniteRadius_RoutesToOversizeWithoutOverflow()
+    {
+        var hash = new SphereHash();
+        int a = hash.Add(Vector3.Zero, 8_400_000f);
+        int b = hash.Add(Vector3.Zero, 1e10f);
+        int c = hash.Add(Vector3.Zero, float.MaxValue);
+
+        var hits = Hits(hash, Vector3.Zero, new Vector3(10, 0, 0));
+        Assert.Equal([(0f, a), (0f, b), (0f, c)], hits);
+    }
+
+    [Fact]
     public void A_cell_size_must_be_positive_and_finite()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new SphereHash(0));

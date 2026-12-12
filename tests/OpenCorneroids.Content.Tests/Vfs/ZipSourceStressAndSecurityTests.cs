@@ -727,4 +727,80 @@ public class ZipSourceStressAndSecurityTests
         Assert.True(pLoose.Source.Exists("Textures/Blocks/blockTextures.png"));
         Assert.True(pLoose.Source.Exists("blockTextures.png"));
     }
+
+    [Fact]
+    public void TryOpen_OversizedDeclaredOrDecompressedEntry_ReturnsFalseWithoutCrash()
+    {
+        using var tree = new TempTree();
+
+        // 1. Entry with central-directory uncompressed size patched to 0x80000000 (2 GiB)
+        //    Previously (int)entry.Length wrapped to -2147483648 and threw ArgumentOutOfRangeException.
+        var overflowZip = tree.At("overflow_length.zip");
+        using (var archive = ZipFile.Open(overflowZip, ZipArchiveMode.Create))
+        {
+            var e = archive.CreateEntry("Textures/huge.bin");
+            using var s = e.Open();
+            s.Write([1, 2, 3, 4]);
+        }
+        PatchCentralDirectoryUncompressedSize(overflowZip, 0x80000000u);
+
+        var overflowSource = ZipSource.FromArchive("overflow-pack", overflowZip);
+        Assert.False(overflowSource.TryOpen("Textures/huge.bin", out var overflowStream));
+        Assert.Null(overflowStream);
+
+        // 2. Zip bomb exceeding 64 MiB cap (both genuine declared size and spoofed small declared size)
+        var bombZip = tree.At("bomb.zip");
+        using (var archive = ZipFile.Open(bombZip, ZipArchiveMode.Create))
+        {
+            var e = archive.CreateEntry("Textures/bomb.bin", CompressionLevel.Fastest);
+            using var s = e.Open();
+            byte[] zeros = new byte[65536];
+            int remaining = 65 * 1024 * 1024;
+            while (remaining > 0)
+            {
+                int chunk = Math.Min(remaining, zeros.Length);
+                s.Write(zeros, 0, chunk);
+                remaining -= chunk;
+            }
+        }
+
+        var bombSource = ZipSource.FromArchive("bomb-pack", bombZip);
+        Assert.False(bombSource.TryOpen("Textures/bomb.bin", out var bombStream));
+        Assert.Null(bombStream);
+
+        // 3. Tiny 4-byte entry with declared size spoofed to MaxEntryBytes (64 MiB) must cap initial MemoryStream capacity
+        var spoofedCapZip = tree.At("spoofed_cap.zip");
+        using (var archive = ZipFile.Open(spoofedCapZip, ZipArchiveMode.Create))
+        {
+            var e = archive.CreateEntry("Textures/tiny.bin");
+            using var s = e.Open();
+            s.Write([1, 2, 3, 4]);
+        }
+        PatchCentralDirectoryUncompressedSize(spoofedCapZip, (uint)ZipSource.MaxEntryBytes);
+
+        var spoofedSource = ZipSource.FromArchive("spoofed-pack", spoofedCapZip);
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        if (spoofedSource.TryOpen("Textures/tiny.bin", out var spoofedStream))
+            spoofedStream.Dispose();
+        long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        Assert.True(allocDelta < 8 * 1024 * 1024,
+            $"Spoofed 64 MiB header on 4-byte entry allocated {allocDelta} bytes (initial capacity not capped).");
+    }
+
+    static void PatchCentralDirectoryUncompressedSize(string zipPath, uint newSize)
+    {
+        byte[] bytes = File.ReadAllBytes(zipPath);
+        int cdOffset = -1;
+        for (int i = 0; i <= bytes.Length - 46; i++)
+        {
+            if (bytes[i] == 0x50 && bytes[i + 1] == 0x4B && bytes[i + 2] == 0x01 && bytes[i + 3] == 0x02)
+            {
+                cdOffset = i;
+                break;
+            }
+        }
+        Assert.True(cdOffset >= 0, "Central directory header not found.");
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(cdOffset + 24, 4), newSize);
+        File.WriteAllBytes(zipPath, bytes);
+    }
 }

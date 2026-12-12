@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.Ui;
 
@@ -10,14 +11,13 @@ namespace OpenCorneroids.Game.Ui;
 /// </summary>
 public partial class ItemSlot : PanelContainer
 {
-    public enum Look { Normal, Hotbar, Selected, Picked, Trash }
+    public enum Look { Normal, Hotbar, Selected, Trash }
 
     // Per instance rather than static: Godot resources held in static fields outlive the engine and are reported
     // as leaks at exit.
     readonly StyleBox _normalStyle = ClassicUi.BevelStyle(ClassicUi.SlotFace, ClassicUi.BevelDark, ClassicUi.BevelLight, bevel: 2, marginH: 4, marginV: 4);
     readonly StyleBox _hotbarStyle = ClassicUi.BevelStyle(Color.Color8(186, 186, 186), ClassicUi.BevelDark, ClassicUi.BevelLight, bevel: 2, marginH: 4, marginV: 4);
     readonly StyleBox _selectedStyle = FrameStyle(Color.Color8(196, 196, 196), Colors.White, 3);
-    readonly StyleBox _pickedStyle = FrameStyle(Color.Color8(170, 198, 204), new Color(0.25f, 0.95f, 1f), 3);
     readonly StyleBox _trashStyle = ClassicUi.BevelStyle(Color.Color8(168, 136, 136), ClassicUi.BevelDark, ClassicUi.BevelLight, bevel: 2, marginH: 4, marginV: 4);
 
     TextureRect _icon = null!;
@@ -61,15 +61,22 @@ public partial class ItemSlot : PanelContainer
         return slot;
     }
 
-    /// <summary>Shows an item, or clears the slot when <paramref name="item"/> is null. Stack count sits in the
-    /// top-left corner, as in the original.</summary>
+    /// <summary>Shows an item (or a <c>"?"</c> placeholder when a preserved unknown stack has <paramref name="count"/> &gt; 0),
+    /// or clears the slot when empty. Stack count sits in the top-left corner, as in the original.</summary>
     public void Show(ItemDef? item, int count, ItemIcons icons, string? countText = null)
     {
         var icon = item is null ? null : icons.Of(item);
+        var display = ItemSlotDisplay.Format(
+            itemBadge: item is null ? null : ItemIcons.Badge(item),
+            hasItem: item is not null,
+            hasIcon: icon is not null,
+            count: count,
+            placeholder: Placeholder,
+            countOverride: countText);
         _icon.Texture = icon;
-        _badge.Text = item is null ? Placeholder : icon is null ? ItemIcons.Badge(item) : "";
-        _badge.Modulate = new Color(1, 1, 1, item is null ? 0.55f : 1f);
-        _count.Text = countText ?? (item is not null && count >= 1 ? count.ToString() : "");
+        _badge.Text = display.Badge;
+        _badge.Modulate = new Color(1, 1, 1, display.BadgeAlpha);
+        _count.Text = display.Count;
         TooltipText = item?.Name ?? "";
     }
 
@@ -77,7 +84,6 @@ public partial class ItemSlot : PanelContainer
     {
         Look.Hotbar => _hotbarStyle,
         Look.Selected => _selectedStyle,
-        Look.Picked => _pickedStyle,
         Look.Trash => _trashStyle,
         _ => _normalStyle,
     });

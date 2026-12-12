@@ -240,7 +240,9 @@ public sealed class LzxDecoder
             {
                 int run = bits.Read(1) + 4;
                 if (x >= last) throw new InvalidDataException("LZX code lengths overrun.");
-                int value = (lengths[x] - pre.Decode(ref bits) + 17) % 17;
+                int delta = pre.Decode(ref bits);
+                if (delta >= 17) throw new InvalidDataException($"LZX pre-tree repeat delta {delta} is not valid.");
+                int value = (lengths[x] - delta + 17) % 17;
                 Fill(lengths, ref x, last, run, (byte)value);
             }
             else

@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Godot;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Navigation;
 using OpenCorneroids.Simulation.Timing;
 
@@ -120,17 +121,18 @@ public partial class SpaceMarkers : Control
         foreach (var asteroid in _asteroids)
         {
             var center = world.ToGlobal(asteroid.Center.ToGodot());
-            Mark(camera, eye, center, asteroid.Radius, asteroid, static (a, _) => $"{((Cluster)a).Mass:0} tn", AsteroidColor);
+            Mark(camera, eye, center, asteroid.Radius, asteroid, static (a, _) => FormattableString.Invariant($"{((Cluster)a).Mass:0} tn"), AsteroidColor);
         }
         foreach (var ship in _grids.Ships)
         {
             var mass = ship.Mass;
             if (mass.IsMassless) continue;
             var center = ship.ToGlobal(mass.CenterOfMass.ToGodot());
+            float radius = SpaceMarkerRules.BodyRadius(ship.LocalExtent.Radius);
             if (ship.IsAsteroid)
-                Mark(camera, eye, center, ship.GridSize * 0.5f, ship, static (s, m) => $"{m:0} tn", AsteroidColor);
+                Mark(camera, eye, center, radius, ship, static (s, m) => FormattableString.Invariant($"{m:0} tn"), AsteroidColor);
             else
-                Mark(camera, eye, center, ship.GridSize * 0.5f, ship, static (s, m) => $"{((ShipGrid)s).Name}  {m:0} tn", ShipColor);
+                Mark(camera, eye, center, radius, ship, static (s, m) => FormattableString.Invariant($"{((ShipGrid)s).Name}  {m:0} tn"), ShipColor);
         }
         _relabel = false;
     }
@@ -144,11 +146,8 @@ public partial class SpaceMarkers : Control
         bool fadeNear = true)
     {
         float distance = eye.DistanceTo(at);
-        if (distance < radius || camera.IsPositionBehind(at)) return;
+        if (!SpaceMarkerRules.TryAlpha(distance, radius, camera.IsPositionBehind(at), fadeNear, out float alpha)) return;
         var screen = camera.UnprojectPosition(at);
-        // Fades in over the first stretch outside the body, and far away keeps a faint presence.
-        float near = fadeNear ? Math.Clamp((distance - radius) / 20f, 0, 1) : 1;
-        float alpha = near * Math.Clamp(1.4f - distance / 3000f, 0.35f, 0.85f);
         var c = color with { A = alpha };
 
         const float r = 14;
@@ -165,7 +164,7 @@ public partial class SpaceMarkers : Control
         if (_relabel || !_labels.TryGetValue(marked, out var texts))
         {
             float mass = marked is ShipGrid ship ? ship.Mass.Mass : 0;
-            _labels[marked] = texts = ($"{distance:0} m", label(marked, mass));
+            _labels[marked] = texts = (FormattableString.Invariant($"{distance:0} m"), label(marked, mass));
         }
         DrawString(font, bar + new Vector2(5, -2), texts.Distance, HorizontalAlignment.Left, -1, 13, c);
         DrawString(font, bar + new Vector2(5, 13), texts.Label, HorizontalAlignment.Left, -1, 13, c);

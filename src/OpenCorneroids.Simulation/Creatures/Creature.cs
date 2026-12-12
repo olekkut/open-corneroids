@@ -140,7 +140,7 @@ public abstract class Creature
     /// <summary>Advances one frame of <paramref name="dt"/> seconds.</summary>
     public void Update(double dt, ICreatureWorld world)
     {
-        if (dt <= 0) return;
+        if (!double.IsFinite(dt) || dt <= 0) return;
         if (Removing)
         {
             _removeTime += dt;

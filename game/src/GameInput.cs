@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Ships;
 
 namespace OpenCorneroids.Game;
@@ -159,9 +160,20 @@ public static class GameInput
 
     /// <summary>The key a binding row has now (its first), or <see cref="Key.None"/>.</summary>
     public static Key KeyOf(Binding binding) =>
-        InputMap.HasAction(binding.Name) && InputMap.ActionGetEvents(binding.Name).OfType<InputEventKey>().FirstOrDefault() is { } e
-            ? (e.PhysicalKeycode != Key.None ? e.PhysicalKeycode : e.Keycode)
-            : Key.None;
+        KeysOf(binding) is [var first, ..] ? first : Key.None;
+
+    /// <summary>Every key currently bound to <paramref name="binding"/> (primary and secondary keys in order).</summary>
+    static List<Key> KeysOf(Binding binding)
+    {
+        var keys = new List<Key>();
+        if (!InputMap.HasAction(binding.Name)) return keys;
+        foreach (var e in InputMap.ActionGetEvents(binding.Name).OfType<InputEventKey>())
+        {
+            var code = e.PhysicalKeycode != Key.None ? e.PhysicalKeycode : e.Keycode;
+            if (code != Key.None) keys.Add(code);
+        }
+        return keys;
+    }
 
     public static Key DefaultKeyOf(Binding binding) => Defaults.GetValueOrDefault(binding.Name, Key.None);
 
@@ -171,23 +183,28 @@ public static class GameInput
         key != Key.Quoteleft && key != Key.Section;
 
     /// <summary>
-    /// Binds <paramref name="key"/> to <paramref name="binding"/>, replacing its keys, and takes it off any other row
-    /// that had it (that row then shows "None"), as in the original.
+    /// Binds <paramref name="key"/> to <paramref name="binding"/>, replacing its keys, and removes <paramref name="key"/>
+    /// from every other row (including secondary keys such as Inventory's I) so no key fires two actions at once.
     /// </summary>
     public static void Rebind(Binding binding, Key key)
     {
-        if (key != Key.None)
-            foreach (var other in Bindings)
-                if (other != binding && KeyOf(other) == key) SetKey(other, Key.None);
-        SetKey(binding, key);
+        var map = new Dictionary<string, List<Key>>(Bindings.Count, StringComparer.Ordinal);
+        foreach (var row in Bindings)
+            map[row.Name] = KeysOf(row);
+
+        KeyBindingMap.Rebind(map, binding.Name, key, static k => k == Key.None);
+
+        foreach (var row in Bindings)
+            SetKeys(row, map[row.Name]);
     }
 
-    static void SetKey(Binding binding, Key key)
+    static void SetKeys(Binding binding, IReadOnlyList<Key> keys)
     {
         foreach (var action in binding.Actions)
         {
             InputMap.ActionEraseEvents(action);
-            if (key != Key.None) InputMap.ActionAddEvent(action, new InputEventKey { PhysicalKeycode = key });
+            foreach (var key in keys)
+                if (key != Key.None) InputMap.ActionAddEvent(action, new InputEventKey { PhysicalKeycode = key });
         }
     }
 
@@ -214,6 +231,14 @@ public static class GameInput
     public static IEnumerable<string> BindLines() =>
         Bindings.Where(b => KeyOf(b) != DefaultKeyOf(b)).Select(b => $"bind \"{KeyName(KeyOf(b))}\" \"{b.Name}\"");
 
+    /// <summary>True when <paramref name="key"/> is logical or physical Escape (supports Linux <c>caps:swapescape</c>).</summary>
+    public static bool IsEscape(InputEventKey key) =>
+        InputKeyRules.IsEscapeKey((long)key.Keycode, (long)key.PhysicalKeycode, (long)Key.Escape);
+
+    /// <summary>Prefers the physical keycode over the logical keycode for layout-independent key binding.</summary>
+    public static Key PreferredBindKey(InputEventKey key) =>
+        (Key)InputKeyRules.PreferredBindKey((long)key.PhysicalKeycode, (long)key.Keycode, (long)Key.None);
+
     /// <summary>Readable key name stored for console colour-group bindings (e.g. "W", "R", "Space", "Up").</summary>
     public static string ConsoleKeyName(Key key) => key == Key.None ? "" : OS.GetKeycodeString(key).Trim();
 
@@ -230,7 +255,7 @@ public static class GameInput
         if (realInputAllowed)
         {
             var code = OS.FindKeycodeFromString(keyName);
-            if (code != Key.None && (Input.IsPhysicalKeyPressed(code) || Input.IsKeyPressed(code)))
+            if (code != Key.None && Input.IsPhysicalKeyPressed(code))
                 return true;
         }
 

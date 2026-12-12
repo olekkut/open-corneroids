@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 
 namespace OpenCorneroids.Game.Ui;
@@ -45,6 +46,33 @@ public partial class Hud : CanvasLayer
     (ProgressBar Bar, Label Value) _health, _power;
     VBoxContainer _log = null!;
     readonly List<(Label Line, double Age)> _logLines = new();
+
+    /// <summary>Whether the regular HUD (crosshair, hotbar, markers, debug readout) is shown (<c>F6</c>).
+    /// Hiding the HUD never hides the death/respawn dialog.</summary>
+    public bool HudVisible
+    {
+        get => !_hudHidden;
+        set
+        {
+            _hudHidden = !value;
+            ApplyVisibility();
+        }
+    }
+
+    bool _hudHidden;
+    bool _deathShown;
+
+    void ApplyVisibility()
+    {
+        bool deathVisible = HudVisibilityRules.IsDeathOverlayVisible(_deathShown, _hudHidden);
+        bool hudVisible = HudVisibilityRules.IsHudContentVisible(_deathShown, _hudHidden);
+        Visible = HudVisibilityRules.IsLayerVisible(_deathShown, _hudHidden);
+        foreach (var child in GetChildren())
+        {
+            if (child == _death) _death.Visible = deathVisible;
+            else if (child is CanvasItem item) item.Visible = hudVisible;
+        }
+    }
 
     /// <summary>Whether the top-left F3 technical/debug readout is shown (off by default for a clean screen).</summary>
     public bool DebugVisible
@@ -398,16 +426,16 @@ public partial class Hud : CanvasLayer
     {
         _onRespawn = onRespawn;
         _deadFor = 0;
-        _death.Visible = true;
+        _deathShown = true;
+        ApplyVisibility();
     }
 
     public void HideDeath()
     {
         _onRespawn = null;
-        _death.Visible = false;
+        _deathShown = false;
+        ApplyVisibility();
     }
-
-    public bool DeathShown => _death.Visible;
 
     Control BuildDeathScreen()
     {
@@ -585,6 +613,8 @@ public partial class Hud : CanvasLayer
     sealed partial class SpeedConeView : Control
     {
         const int Segments = 16;
+        static readonly Comparer<(float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)> DepthComparer =
+            Comparer<(float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)>.Create((x, y) => x.Depth.CompareTo(y.Depth));
         Vector3 _viewVelocity;
         readonly (float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)[] _faces = new (float, Vector2, Vector2, Vector2, Color)[Segments * 2];
         readonly Vector2[] _tri = new Vector2[3];
@@ -655,7 +685,7 @@ public partial class Hud : CanvasLayer
                 _faces[count++] = (baseDepth, pBase, Project(r1), Project(r0), baseColor);
             }
 
-            Array.Sort(_faces, 0, count, Comparer<(float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)>.Create((x, y) => x.Depth.CompareTo(y.Depth)));
+            Array.Sort(_faces, 0, count, DepthComparer);
             for (int i = 0; i < count; i++)
             {
                 var f = _faces[i];

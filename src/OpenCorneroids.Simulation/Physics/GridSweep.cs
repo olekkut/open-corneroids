@@ -35,15 +35,15 @@ public static class GridSweep
         var end = center + delta;
         for (int i = 0; i < count; i++)
         {
-            var grid = Grid(i, world, ships);
-            if (!Near(grid, center, size + (end - center).Length())) continue;
+            var grid = GridShapeHelpers.Grid(i, world, ships);
+            if (!GridShapeHelpers.Near(grid, center, Margin, size + (end - center).Length())) continue;
             var local = Vector3.Transform(center, grid.ToLocal);
             var localDelta = Vector3.TransformNormal(end - center, grid.ToLocal);
             var result = VoxelCollider.Move(local, halfExtents, localDelta, grid.Solid);
             if (!result.HitAny) continue;
-            if (result.HitX) Stop(grid, Vector3.UnitX, ref velocity);
-            if (result.HitY) Stop(grid, Vector3.UnitY, ref velocity);
-            if (result.HitZ) Stop(grid, Vector3.UnitZ, ref velocity);
+            if (result.HitX) GridShapeHelpers.Stop(grid, Vector3.UnitX, ref velocity);
+            if (result.HitY) GridShapeHelpers.Stop(grid, Vector3.UnitY, ref velocity);
+            if (result.HitZ) GridShapeHelpers.Stop(grid, Vector3.UnitZ, ref velocity);
             // The grids after this one sweep from the same start to where this one stopped the box.
             end = Vector3.Transform(result.Position, grid.ToWorld);
         }
@@ -59,8 +59,8 @@ public static class GridSweep
     static Vector3 PushOut(int index, IGridShape world, IReadOnlyList<IGridShape> ships, Vector3 center, Vector3 half,
         float size, ref Vector3 velocity, float maxPush)
     {
-        var grid = Grid(index, world, ships);
-        if (!Near(grid, center, size)) return center;
+        var grid = GridShapeHelpers.Grid(index, world, ships);
+        if (!GridShapeHelpers.Near(grid, center, Margin, size)) return center;
         var local = Vector3.Transform(center, grid.ToLocal);
         var solid = grid.Solid;
         if (!VoxelCollider.Overlaps(local, half, solid)) return center;
@@ -68,7 +68,7 @@ public static class GridSweep
         for (int step = 1; step <= steps; step++)
         {
             float distance = step * PushStep;
-            foreach (var direction in Directions)
+            foreach (var direction in GridShapeHelpers.AxisDirections)
             {
                 var moved = local + direction * distance;
                 if (VoxelCollider.Overlaps(moved, half, solid)) continue;
@@ -91,31 +91,10 @@ public static class GridSweep
         for (int i = 0; i <= ships.Count; i++)
         {
             if (i == index) continue;
-            var other = Grid(i, world, ships);
-            if (Near(other, center, size) && VoxelCollider.Overlaps(Vector3.Transform(center, other.ToLocal), half, other.Solid))
+            var other = GridShapeHelpers.Grid(i, world, ships);
+            if (GridShapeHelpers.Near(other, center, Margin, size) && VoxelCollider.Overlaps(Vector3.Transform(center, other.ToLocal), half, other.Solid))
                 return true;
         }
         return false;
     }
-
-    static readonly Vector3[] Directions =
-        [Vector3.UnitY, -Vector3.UnitY, Vector3.UnitX, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ];
-
-    /// <summary>Takes the motion along the grid's <paramref name="localAxis"/> out of the velocity.</summary>
-    static void Stop(IGridShape grid, Vector3 localAxis, ref Vector3 velocity)
-    {
-        var axis = Vector3.Normalize(Vector3.TransformNormal(localAxis, grid.ToWorld));
-        velocity -= axis * Vector3.Dot(velocity, axis);
-    }
-
-    static bool Near(IGridShape grid, Vector3 point, float extra)
-    {
-        var (center, radius) = grid.Extent;
-        if (float.IsPositiveInfinity(radius)) return true;
-        float reach = radius + Margin + extra;
-        return Vector3.DistanceSquared(center, point) <= reach * reach;
-    }
-
-    static IGridShape Grid(int index, IGridShape world, IReadOnlyList<IGridShape> ships) =>
-        index == 0 ? world : ships[index - 1];
 }

@@ -109,6 +109,7 @@ public partial class LoadingScreen : Control
     /// </summary>
     public async Task SetStep(string stepText, double fraction, string? detail = null, string? completedNotice = null)
     {
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree()) return;
         _stepLabel.Text = stepText;
         _detailLabel.Text = detail ?? "";
         double percent = Math.Clamp(fraction * 100.0, 0.0, 100.0);
@@ -130,7 +131,7 @@ public partial class LoadingScreen : Control
         }
 
         // Yield to allow Godot's engine and renderer to render this frame
-        if (IsInsideTree())
+        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }

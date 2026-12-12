@@ -23,8 +23,8 @@ public static class FloatingMotion
     /// </summary>
     public static (Vector3 Position, Vector3 Velocity) Step(Vector3 position, Vector3 velocity, double dragPerTick, double seconds)
     {
-        if (seconds <= 0 || velocity == Vector3.Zero) return (position, velocity);
-        double drag = Math.Clamp(dragPerTick, 0, 1);
+        if (!double.IsFinite(seconds) || seconds <= 0 || !float.IsFinite((float)seconds) || velocity == Vector3.Zero) return (position, velocity);
+        double drag = double.IsFinite(dragPerTick) ? Math.Clamp(dragPerTick, 0, 1) : 1;
         if (drag >= 1) return (position + velocity * (float)seconds, velocity);
         if (drag <= 0) return (position, Vector3.Zero);
         double rate = -Math.Log(drag) / TickSeconds;   // per second

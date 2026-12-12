@@ -117,35 +117,12 @@ public static class CorneroidsWrlReader
     /// <summary>
     /// Reads summary metadata from a Corneroids 2012 .wrl SQLite world file without decompressing or parsing chunks.
     /// </summary>
-    public static WorldSummary ReadSummary(string sqliteFilePath, string? defaultItemsetKey = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sqliteFilePath);
-        if (!File.Exists(sqliteFilePath))
-            throw new FileNotFoundException($"Corneroids world database '{sqliteFilePath}' was not found.", sqliteFilePath);
-
-        var csb = new SqliteConnectionStringBuilder
-        {
-            DataSource = sqliteFilePath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Pooling = false,
-        };
-
-        try
-        {
-            using var connection = new SqliteConnection(csb.ToString());
-            connection.Open();
-            return ReadSummaryFromConnection(connection, sqliteFilePath, defaultItemsetKey);
-        }
-        catch (SqliteException ex)
-        {
-            SqliteConnection.ClearAllPools();
-            throw new WorldSaveException($"Failed to read Corneroids database summary '{sqliteFilePath}': {ex.Message}", ex);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-        }
-    }
+    public static WorldSummary ReadSummary(string sqliteFilePath, string? defaultItemsetKey = null) =>
+        WithReadOnlyConnection(
+            sqliteFilePath,
+            "read Corneroids database summary",
+            connection => ReadSummaryFromConnection(connection, sqliteFilePath, defaultItemsetKey),
+            wrapAllExceptions: true);
 
     /// <summary>
     /// Reads summary metadata via an open <see cref="SqliteConnection"/>. Leaves caller connection open.
@@ -154,42 +131,49 @@ public static class CorneroidsWrlReader
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        if (!TableExists(connection, "worldinfo"))
-            throw new WorldSaveException("Invalid Corneroids world: missing 'worldinfo' table.");
-
-        string worldName = Path.GetFileNameWithoutExtension(sqliteFilePath);
-        string itemsetKey = defaultItemsetKey ?? "Default";
-        DateTimeOffset savedAt = DateTimeOffset.UnixEpoch;
-
-        using (var cmd = connection.CreateCommand())
+        try
         {
-            cmd.CommandText = "SELECT name, version, seed, itemsetKey, timestamp FROM worldinfo LIMIT 1;";
-            using var reader = cmd.ExecuteReader();
-            if (reader.Read())
+            if (!TableExists(connection, "worldinfo"))
+                throw new WorldSaveException("Invalid Corneroids world: missing 'worldinfo' table.");
+
+            string worldName = Path.GetFileNameWithoutExtension(sqliteFilePath);
+            string itemsetKey = defaultItemsetKey ?? "Default";
+            DateTimeOffset savedAt = DateTimeOffset.UnixEpoch;
+
+            using (var cmd = connection.CreateCommand())
             {
-                if (!reader.IsDBNull(0))
+                cmd.CommandText = "SELECT name, version, seed, itemsetKey, timestamp FROM worldinfo LIMIT 1;";
+                using var reader = cmd.ExecuteReader();
+                if (reader.Read())
                 {
-                    var rawName = reader.GetString(0);
-                    if (!string.IsNullOrWhiteSpace(rawName)) worldName = rawName;
-                }
+                    if (!reader.IsDBNull(0))
+                    {
+                        var rawName = reader.GetString(0);
+                        if (!string.IsNullOrWhiteSpace(rawName)) worldName = rawName;
+                    }
 
-                if (!reader.IsDBNull(3))
-                {
-                    string? rawKey = reader.GetString(3);
-                    if (!string.IsNullOrWhiteSpace(rawKey))
-                        itemsetKey = rawKey;
-                }
+                    if (!reader.IsDBNull(3))
+                    {
+                        string? rawKey = reader.GetString(3);
+                        if (!string.IsNullOrWhiteSpace(rawKey))
+                            itemsetKey = rawKey;
+                    }
 
-                if (!reader.IsDBNull(4))
-                {
-                    long ts = reader.GetInt64(4);
-                    savedAt = ts > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ts) : DateTimeOffset.UnixEpoch;
+                    savedAt = ReadTimestamp(reader, 4);
                 }
             }
-        }
 
-        var itemsetBinding = new ItemsetBinding(itemsetKey, itemsetKey, itemsetKey, "legacy-corneroids-2012");
-        return new WorldSummary(worldName, savedAt, itemsetBinding, Path.GetFullPath(sqliteFilePath)) { Creative = false };
+            var itemsetBinding = new ItemsetBinding(itemsetKey, itemsetKey, itemsetKey, "legacy-corneroids-2012");
+            return new WorldSummary(worldName, savedAt, itemsetBinding, Path.GetFullPath(sqliteFilePath)) { Creative = false };
+        }
+        catch (WorldSaveException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new WorldSaveException($"Failed to read Corneroids database summary '{sqliteFilePath}': {ex.Message}", ex);
+        }
     }
 
     /// <summary>
@@ -197,21 +181,8 @@ public static class CorneroidsWrlReader
     /// </summary>
     public static void Verify(string sqliteFilePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sqliteFilePath);
-        if (!File.Exists(sqliteFilePath))
-            throw new FileNotFoundException($"Corneroids world database '{sqliteFilePath}' was not found.", sqliteFilePath);
-
-        var csb = new SqliteConnectionStringBuilder
+        WithReadOnlyConnection(sqliteFilePath, "verify Corneroids database", connection =>
         {
-            DataSource = sqliteFilePath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Pooling = false,
-        };
-
-        try
-        {
-            using var connection = new SqliteConnection(csb.ToString());
-            connection.Open();
             if (!TableExists(connection, "worldinfo"))
                 throw new WorldSaveException("Invalid Corneroids world: missing 'worldinfo' table.");
             if (!TableExists(connection, "players"))
@@ -226,22 +197,24 @@ public static class CorneroidsWrlReader
             var result = cmd.ExecuteScalar()?.ToString();
             if (result != "ok")
                 throw new WorldSaveException($"Corneroids database integrity check failed: {result}");
-        }
-        catch (SqliteException ex)
-        {
-            SqliteConnection.ClearAllPools();
-            throw new WorldSaveException($"Failed to verify Corneroids database '{sqliteFilePath}': {ex.Message}", ex);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-        }
+            return true;
+        });
     }
 
     /// <summary>
     /// Reads a Corneroids 2012 .wrl SQLite world file from disk into a <see cref="WorldSnapshot"/>.
     /// </summary>
-    public static WorldSnapshot Read(string sqliteFilePath, string? defaultItemsetKey = null)
+    public static WorldSnapshot Read(string sqliteFilePath, string? defaultItemsetKey = null) =>
+        WithReadOnlyConnection(
+            sqliteFilePath,
+            "read Corneroids database",
+            connection => ReadFromConnection(connection, defaultItemsetKey));
+
+    private static T WithReadOnlyConnection<T>(
+        string sqliteFilePath,
+        string failureContext,
+        Func<SqliteConnection, T> action,
+        bool wrapAllExceptions = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sqliteFilePath);
         if (!File.Exists(sqliteFilePath))
@@ -258,12 +231,19 @@ public static class CorneroidsWrlReader
         {
             using var connection = new SqliteConnection(csb.ToString());
             connection.Open();
-            return ReadFromConnection(connection, defaultItemsetKey);
+            return action(connection);
+        }
+        catch (WorldSaveException)
+        {
+            throw;
         }
         catch (SqliteException ex)
         {
-            SqliteConnection.ClearAllPools();
-            throw new WorldSaveException($"Failed to read Corneroids database '{sqliteFilePath}': {ex.Message}", ex);
+            throw new WorldSaveException($"Failed to {failureContext} '{sqliteFilePath}': {ex.Message}", ex);
+        }
+        catch (Exception ex) when (wrapAllExceptions)
+        {
+            throw new WorldSaveException($"Failed to {failureContext} '{sqliteFilePath}': {ex.Message}", ex);
         }
         finally
         {
@@ -338,11 +318,7 @@ public static class CorneroidsWrlReader
                         itemsetKey = rawKey;
                 }
 
-                if (!reader.IsDBNull(4))
-                {
-                    long ts = reader.GetInt64(4);
-                    savedAt = ts > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ts) : DateTimeOffset.UnixEpoch;
-                }
+                savedAt = ReadTimestamp(reader, 4);
             }
         }
 
@@ -419,6 +395,9 @@ public static class CorneroidsWrlReader
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
+                    if (entityRecords.Count >= WorldSaveFormat.MaxShips)
+                        throw new WorldSaveException($"World contains more than {WorldSaveFormat.MaxShips} entities, exceeding the save limit.");
+
                     int id = reader.GetInt32(0);
                     bool loaded = reader.GetInt32(1) != 0;
                     long ex = reader.GetInt64(2);
@@ -436,6 +415,7 @@ public static class CorneroidsWrlReader
             }
 
             bool hasBlocksectors = TableExists(connection, "blocksectors");
+            long totalShipCells = 0;
 
             foreach (var (entityId, _, epos, erot) in entityRecords)
             {
@@ -474,7 +454,9 @@ public static class CorneroidsWrlReader
 
                     foreach (var (sx, sy, sz, formationBlob, blockIdsBlob, orientationsBlob) in sectorRows)
                     {
-                        byte[] formation = DecompressGzip(formationBlob, $"sector ({sx},{sy},{sz}) formation");
+                        byte[]? formation = TryDecompressGzip(formationBlob, $"sector ({sx},{sy},{sz}) formation", MaxFormationBytes);
+                        if (formation is null)
+                            throw new WorldSaveException($"Corrupt formation blob at sector ({sx},{sy},{sz}): expected 512 bytes, decompressed data exceeds {MaxFormationBytes} bytes");
                         if (formation.Length != 512)
                             throw new WorldSaveException($"Corrupt formation blob at sector ({sx},{sy},{sz}): expected 512 bytes, got {formation.Length}");
 
@@ -484,11 +466,11 @@ public static class CorneroidsWrlReader
 
                         if (solidCount == 0) continue;
 
-                        byte[] blockIds = DecompressGzip(blockIdsBlob, $"sector ({sx},{sy},{sz}) blockIds");
+                        byte[] blockIds = DecompressGzip(blockIdsBlob, $"sector ({sx},{sy},{sz}) blockIds", MaxSectorDataBytes);
                         if (blockIds.Length < solidCount)
                             throw new WorldSaveException($"Corrupt blockIds blob at sector ({sx},{sy},{sz}): expected {solidCount} bytes, got {blockIds.Length}");
 
-                        byte[] orientations = DecompressGzip(orientationsBlob, $"sector ({sx},{sy},{sz}) orientations");
+                        byte[] orientations = DecompressGzip(orientationsBlob, $"sector ({sx},{sy},{sz}) orientations", MaxSectorDataBytes);
                         if (orientations.Length < solidCount)
                             throw new WorldSaveException($"Corrupt orientations blob at sector ({sx},{sy},{sz}): expected {solidCount} bytes, got {orientations.Length}");
 
@@ -530,14 +512,19 @@ public static class CorneroidsWrlReader
                     }
                 }
 
-                int dimX = rawVoxels.Count > 0 ? maxX - minX + 1 : 1;
-                int dimY = rawVoxels.Count > 0 ? maxY - minY + 1 : 1;
-                int dimZ = rawVoxels.Count > 0 ? maxZ - minZ + 1 : 1;
-                int maxDim = Math.Max(dimX, Math.Max(dimY, dimZ));
+                long dimX = rawVoxels.Count > 0 ? (long)maxX - minX + 1 : 1;
+                long dimY = rawVoxels.Count > 0 ? (long)maxY - minY + 1 : 1;
+                long dimZ = rawVoxels.Count > 0 ? (long)maxZ - minZ + 1 : 1;
+                long maxDim = Math.Max(dimX, Math.Max(dimY, dimZ));
 
                 int size = 16;
-                while (size < maxDim && size < 512)
+                while (size < maxDim && size < WorldSaveFormat.MaxShipSize)
                     size *= 2;
+
+                long shipCells = (long)size * size * size;
+                if (totalShipCells + shipCells > WorldSaveFormat.MaxTotalShipCells)
+                    throw new WorldSaveException($"World entities require more than {WorldSaveFormat.MaxTotalShipCells} total cells, exceeding the save limit.");
+                totalShipCells += shipCells;
 
                 var shift = new Int3(minX, minY, minZ);
                 var adjustedPos = epos + Vector3.Transform(new Vector3(minX, minY, minZ), erot);
@@ -550,7 +537,7 @@ public static class CorneroidsWrlReader
                 foreach (var (p, blockId, orientByte) in rawVoxels)
                 {
                     var cell = p - shift;
-                    if (!InGrid(cell, size)) continue;
+                    if (!WorldSnapshot.InGrid(cell, size)) continue;
 
                     if (!blockToPal.TryGetValue(blockId, out ushort palIdx))
                     {
@@ -638,7 +625,7 @@ public static class CorneroidsWrlReader
                 float cz = reader.GetFloat(4);
 
                 var consoleCell = new Int3((int)MathF.Round(cx) - shift.X, (int)MathF.Round(cy) - shift.Y, (int)MathF.Round(cz) - shift.Z);
-                if (InGrid(consoleCell, size))
+                if (WorldSnapshot.InGrid(consoleCell, size))
                 {
                     rawConsoles.Add((id, bindingId, consoleCell));
                 }
@@ -676,7 +663,7 @@ public static class CorneroidsWrlReader
                     float tz = reader.GetFloat(3);
 
                     var targetCell = new Int3((int)MathF.Round(tx) - shift.X, (int)MathF.Round(ty) - shift.Y, (int)MathF.Round(tz) - shift.Z);
-                    if (InGrid(targetCell, size) && !colorTargets[color].Contains(targetCell))
+                    if (WorldSnapshot.InGrid(targetCell, size) && !colorTargets[color].Contains(targetCell))
                     {
                         colorTargets[color].Add(targetCell);
                     }
@@ -718,7 +705,7 @@ public static class CorneroidsWrlReader
                     float camY = reader.GetFloat(1);
                     float camZ = reader.GetFloat(2);
                     var camCell = new Int3((int)MathF.Round(camX) - shift.X, (int)MathF.Round(camY) - shift.Y, (int)MathF.Round(camZ) - shift.Z);
-                    if (InGrid(camCell, size))
+                    if (WorldSnapshot.InGrid(camCell, size))
                     {
                         cameraCell = camCell;
                     }
@@ -807,7 +794,7 @@ public static class CorneroidsWrlReader
         }
         else
         {
-            yaw = MathF.Atan2(-2f * (y * z - w * x), 1f - 2f * (y * y + z * z));
+            yaw = MathF.Atan2(2f * (w * y - x * z), 1f - 2f * (y * y + z * z));
             roll = 0f;
         }
         return (pitch, yaw, roll);
@@ -828,7 +815,7 @@ public static class CorneroidsWrlReader
         16, 17, 18,    // Vanilla minerals (platinum ore, silver ore, uranium ore)
         32, 33,        // Vanilla minerals (titanium ore, cobalt ore)
         48, 49,        // Vanilla minerals (ice / icy rock, cobaltite rock)
-        65, 131, 154, 186 // Modded minerals in PasterLak (Zilium ore, Nitridium ore, etc.)
+        65, 131, 154, 186 // Common modded mineral block IDs
     ];
 
     private static bool IsShipEntity(
@@ -858,8 +845,21 @@ public static class CorneroidsWrlReader
         return false;
     }
 
-    private static bool InGrid(Int3 p, int size) =>
-        p.X >= 0 && p.Y >= 0 && p.Z >= 0 && p.X < size && p.Y < size && p.Z < size;
+    private static DateTimeOffset ReadTimestamp(SqliteDataReader reader, int ordinal)
+    {
+        if (reader.IsDBNull(ordinal))
+            return DateTimeOffset.UnixEpoch;
+
+        object raw = reader.GetValue(ordinal);
+        long ts = raw switch
+        {
+            long l => l,
+            int i => i,
+            string s when long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long parsed) => parsed,
+            _ => throw new WorldSaveException($"Invalid worldinfo timestamp value '{raw}'.")
+        };
+        return ts > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ts) : DateTimeOffset.UnixEpoch;
+    }
 
     private static bool TableExists(SqliteConnection conn, string tableName)
     {
@@ -869,14 +869,32 @@ public static class CorneroidsWrlReader
         return cmd.ExecuteScalar() != null;
     }
 
-    private static byte[] DecompressGzip(byte[] data, string context)
+    private const int MaxFormationBytes = 512;
+    private const int MaxSectorDataBytes = 64 * 1024;
+
+    private static byte[] DecompressGzip(byte[] data, string context, int maxBytes)
+    {
+        return TryDecompressGzip(data, context, maxBytes)
+            ?? throw new WorldSaveException($"Decompressed GZIP stream for {context} exceeds maximum allowed size ({maxBytes} bytes).");
+    }
+
+    private static byte[]? TryDecompressGzip(byte[] data, string context, int maxBytes)
     {
         try
         {
             using var ms = new MemoryStream(data);
             using var gzip = new GZipStream(ms, CompressionMode.Decompress);
-            using var output = new MemoryStream();
-            gzip.CopyTo(output);
+            using var output = new MemoryStream(Math.Min(maxBytes, 4096));
+            byte[] buffer = new byte[Math.Min(maxBytes + 1, 8192)];
+            int total = 0;
+            int read;
+            while ((read = gzip.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (read > maxBytes - total)
+                    return null;
+                output.Write(buffer, 0, read);
+                total += read;
+            }
             return output.ToArray();
         }
         catch (Exception ex)

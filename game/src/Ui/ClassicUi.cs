@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Game.Audio;
 
 namespace OpenCorneroids.Game.Ui;
 
@@ -81,6 +82,8 @@ public static class ClassicUi
         button.AddThemeConstantOverride("shadow_offset_y", 1);
         button.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.45f));
         button.AddThemeConstantOverride("outline_size", 2);
+        // Ours: crisp classic UI button click across all menu and in-game windows (static handler avoids captures).
+        button.Pressed += SoundSystem.PlayUiClick;
         return button;
     }
 

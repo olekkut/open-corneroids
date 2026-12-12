@@ -1,3 +1,4 @@
+using System.Globalization;
 using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
@@ -56,7 +57,7 @@ public partial class HandCursor : Control
             var badge = item is null ? "?" : ItemIcons.Badge(item);
             DrawString(font, new Vector2(2, IconSize * 0.62f), badge, HorizontalAlignment.Center, IconSize - 4, 12, Colors.White);
         }
-        var count = held.Quantity.ToString();
+        var count = held.Quantity.ToString(CultureInfo.InvariantCulture);
         DrawString(font, new Vector2(3, 15), count, HorizontalAlignment.Left, -1, 13, new Color(0, 0, 0, 0.7f));
         DrawString(font, new Vector2(2, 14), count, HorizontalAlignment.Left, -1, 13, Colors.White);
     }

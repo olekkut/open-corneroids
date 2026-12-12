@@ -38,7 +38,7 @@ public static class ItemsetValidator
                 var walls = block.Active.Walls;
                 if (!walls.IsEmpty && (walls.W != (int)visual.X || walls.H != (int)visual.Y))
                     Report(Severity.Info, Codes.RegionSizeDiffers,
-                        $"'{item.Name}' walls region is {walls.W}x{walls.H} cells but its model face is {visual.X}x{visual.Y}", item.Line);
+                        FormattableString.Invariant($"'{item.Name}' walls region is {walls.W}x{walls.H} cells but its model face is {visual.X}x{visual.Y}"), item.Line);
             }
             else if (spriteAtlas is not null)
             {

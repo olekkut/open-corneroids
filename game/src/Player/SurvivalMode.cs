@@ -1,8 +1,11 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Combat;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 
 namespace OpenCorneroids.Game.Player;
@@ -84,6 +87,8 @@ public sealed class SurvivalMode : PlayMode
     public override bool Vulnerable => !_suit.IsDead && Cvars.Bool(Simulation.Settings.Cvars.PlayerDamage);
 
     public override double HealthLeft => _suit.Health;
+
+    public override double MaxHealth => _suit.MaxHealth;
 
     public override bool IsDead => _suit.IsDead;
 
@@ -228,7 +233,11 @@ public sealed class SurvivalMode : PlayMode
     {
         _suit.HealthRegenPerSecond = Cvars.Get(Simulation.Settings.Cvars.HealthRegen);
         _suit.Tick(delta);
-        if (_suit.IsDead) return;
+        if (_suit.IsDead)
+        {
+            StopDrilling();
+            return;
+        }
         // A weapon in hand: the primary button shoots instead of drilling.
         if (HeldItem is { } held && held.Get<WeaponComponent>() is { } weapon)
         {
@@ -248,15 +257,22 @@ public sealed class SurvivalMode : PlayMode
             _drillTime = 0;
         }
 
-        var item = Palette.Item(cell.Grid.BlockOf(cell));
+        if (!TargetLiveness.TryResolveBlock(true, cell.Grid, g => GodotObject.IsInstanceValid(g) && Grids.Contains(g), g => g.BlockOf(cell), out var blockIndex))
+        {
+            StopDrilling();
+            return;
+        }
+        var item = Palette.Item(blockIndex);
         var block = item.Block!;
         bool bites = Mining.CanMine(power, block);
         Sparks(cell, bites, delta);
         if (!bites)
         {
+            SoundSystem.Current?.StopDrillLoop();
             Hud.ShowProgress(null);
             return;
         }
+        SoundSystem.Current?.UpdateDrillLoop(active: true, AimPoint);
 
         double seconds = Mining.SecondsToMine(power, block, Cvars.Get(Simulation.Settings.Cvars.MineTimeMax),
             Cvars.Get(Simulation.Settings.Cvars.MineTimeMin), Cvars.Get(Simulation.Settings.Cvars.MineTimePerPower));
@@ -294,7 +310,10 @@ public sealed class SurvivalMode : PlayMode
     {
         if ((_sinceSparks += delta) < 0.1 || Shots is null) return;
         _sinceSparks = 0;
-        Shots.Spark(AimPoint - View.Forward * 0.05f, bites ? new Color(0.75f, 0.75f, 0.75f) : new Color(1f, 0.9f, 0.1f));
+        var at = AimPoint - View.Forward * 0.05f;
+        Shots.Spark(at, bites ? new Color(0.75f, 0.75f, 0.75f) : new Color(1f, 0.9f, 0.1f));
+        if (!bites)
+            SoundSystem.Current?.PlayWorld(SoundCue.DrillTooWeak, at);
     }
 
     /// <summary>
@@ -309,23 +328,38 @@ public sealed class SurvivalMode : PlayMode
         if (Shots is null || !_itemset.Projectiles.TryGetValue(weapon.ProjectileId, out var projectile)) return;
         double now = Time.GetTicksMsec() / 1000.0;
         if (!_triggers.TryGetValue(held.ItemId, out var trigger)) _triggers[held.ItemId] = trigger = new Trigger();
-        if (trigger.Wait(now) > 0) return;
-        if (!_suit.TryUse(Weapons.ShotCost(held, Cvars.Bool(Simulation.Settings.Cvars.WeaponNegativePower))))
+        var (eye, forward, velocity) = View;
+        var aim = forward.ToNumerics();
+        var direction = System.Numerics.Vector3.Zero;
+        var muzzle = eye;
+        double powerCost = Weapons.ShotCost(held, Cvars.Bool(Simulation.Settings.Cvars.WeaponNegativePower));
+        var outcome = ShotAttemptRules.TryHandShot(
+            Shots.InFlight,
+            Shots.ShotLimit,
+            trigger,
+            now,
+            weapon.ReloadMs,
+            _suit,
+            powerCost,
+            canSpawn: forward != Vector3.Zero,
+            spawnShot: () =>
+            {
+                direction = Cvars.Int(Simulation.Settings.Cvars.WeaponSpreadMode) == 0
+                    ? _spread.Next(held.ItemId, aim, weapon.Spread)
+                    : Weapons.Spread(aim, weapon.Spread, Random.Shared.NextDouble(), Random.Shared.NextDouble());
+                var up = ViewUp.Normalized();
+                var right = forward.Cross(up).Normalized();
+                muzzle = Weapons.ShotOrigin(eye.ToNumerics(), aim, right.ToNumerics(), up.ToNumerics(),
+                    Cvars.Float(Simulation.Settings.Cvars.ShotForwardOffset)).ToGodot();
+                return Shots.Fire(projectile, muzzle, direction.ToGodot(), velocity, fromPlayer: true, speedScale: direction.Length());
+            });
+        if (outcome == ShotAttemptOutcome.InsufficientPower)
         {
             Hud.Flash($"Not enough power to fire the {held.Name}", warning: true);
             return;
         }
-        trigger.TryFire(now, weapon.ReloadMs);
-        var (eye, forward, velocity) = View;
-        var aim = forward.ToNumerics();
-        var direction = Cvars.Int(Simulation.Settings.Cvars.WeaponSpreadMode) == 0
-            ? _spread.Next(held.ItemId, aim, weapon.Spread)
-            : Weapons.Spread(aim, weapon.Spread, Random.Shared.NextDouble(), Random.Shared.NextDouble());
-        var up = ViewUp.Normalized();
-        var right = forward.Cross(up).Normalized();
-        var from = Weapons.ShotOrigin(eye.ToNumerics(), aim, right.ToNumerics(), up.ToNumerics(),
-            Cvars.Float(Simulation.Settings.Cvars.ShotForwardOffset)).ToGodot();
-        Shots.Fire(projectile, from, direction.ToGodot(), velocity, fromPlayer: true, speedScale: direction.Length());
+        if (outcome != ShotAttemptOutcome.Fired) return;
+        SoundSystem.Current?.PlayWeaponShot(WeaponSoundProfile.FromProjectile(projectile, weapon.ReloadMs, isShipGun: false), muzzle);
         if (Cvars.Bool(Simulation.Settings.Cvars.RecoilPush))
             Push?.Invoke(Weapons.Recoil(direction, weapon.Pushback, projectile,
                 Cvars.Float(Simulation.Settings.Cvars.RecoilScale)).ToGodot());
@@ -374,6 +408,7 @@ public sealed class SurvivalMode : PlayMode
     {
         _drillTarget = null;
         _drillTime = 0;
+        SoundSystem.Current?.StopDrillLoop();
         Hud.ShowProgress(null);
     }
 
@@ -385,7 +420,8 @@ public sealed class SurvivalMode : PlayMode
         for (int i = 0; i < Inventory.HotbarSize; i++)
         {
             var stack = _inventory.Slots[i];
-            slots.Add(stack is not null && _itemset.ItemsById.TryGetValue(stack.ItemId, out var item) ? (item, stack.Quantity) : (null, 0));
+            var item = stack is not null && _itemset.ItemsById.TryGetValue(stack.ItemId, out var def) ? def : null;
+            slots.Add((item, stack?.Quantity ?? 0));
         }
         var selected = InHand;
         var caption = _selected < 0 || selected is null ? "" : NameOf(selected.ItemId);

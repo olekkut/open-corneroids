@@ -374,4 +374,22 @@ public class TorchesTests
         Assert.Equal(0, Torches.OverLimit(5000, 0));
         Assert.Equal(0, Torches.OverLimit(0, 3));
     }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Step_NonFiniteDt_LeavesTorchUnchanged(double badDt)
+    {
+        var torch = Thrown(Vector3.UnitX);
+        var velocityBefore = torch.Velocity;
+        double remainingBefore = torch.RemainingMs;
+
+        var (delta, burning) = Torches.Step(ref torch, badDt, Original with { Deceleration = 0 });
+
+        Assert.Equal(Vector3.Zero, delta);
+        Assert.True(burning);
+        Assert.Equal(velocityBefore, torch.Velocity);
+        Assert.Equal(remainingBefore, torch.RemainingMs);
+    }
 }

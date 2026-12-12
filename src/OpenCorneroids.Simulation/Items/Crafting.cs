@@ -55,11 +55,10 @@ public static class Crafting
         var take = new List<ItemStack>();
         foreach (var (itemId, perRun) in Inventory.Totals(blueprint.Ingredients))
         {
-            var total = perRun * times;
-            // Without this a wrapped (negative) take would be skipped as "nothing needed" and the craft would be free.
-            if (total > int.MaxValue)
+            // Check before multiplying so repeated huge ingredients cannot overflow signed 64-bit arithmetic.
+            if (perRun > int.MaxValue / times)
                 return false;
-            take.Add(new ItemStack(itemId, (int)total));
+            take.Add(new ItemStack(itemId, (int)(perRun * times)));
         }
         var produced = (long)blueprint.Result.Quantity * times;
         if (produced > int.MaxValue)
