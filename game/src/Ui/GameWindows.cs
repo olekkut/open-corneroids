@@ -2,6 +2,7 @@ using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
@@ -48,6 +49,7 @@ public partial class GameWindows : CanvasLayer
     int _waitingGroup = -1;
     readonly List<ColorGroupRow> _groupRows = [];
     Action? _onSetCamera;
+    Func<bool>? _consoleStillThere;
 
     /// <summary>Space between windows shown side by side. Ours.</summary>
     const int WindowGap = 12;
@@ -59,6 +61,9 @@ public partial class GameWindows : CanvasLayer
 
     /// <summary>True while a chest's window is open; the Use key closes it again, as in the original.</summary>
     public bool IsContainerOpen => IsOpen && _container is { Visible: true };
+
+    /// <summary>True while the <c>"Control block"</c> console window is open.</summary>
+    public bool IsConsoleOpen => IsOpen && _consolePanel.Visible;
 
     /// <summary>The stack held on the cursor, shared by every item window.</summary>
     public ItemHand Hand { get; } = new();
@@ -226,9 +231,10 @@ public partial class GameWindows : CanvasLayer
         var setCamera = ClassicUi.Button("Set camera", new Vector2(150, 32), 16);
         setCamera.Pressed += () =>
         {
+            bool alive = ConsoleWindowLiveness.CanMutateOrBind(IsConsoleOpen, _consoleStillThere);
             var cb = _onSetCamera;
             Close();
-            cb?.Invoke();
+            if (alive) cb?.Invoke();
         };
         buttons.AddChild(setCamera);
 
@@ -338,6 +344,7 @@ public partial class GameWindows : CanvasLayer
         _waitingGroup = -1;
         _consoleGrid = null;
         _onSetCamera = null;
+        _consoleStillThere = null;
     }
 
     public bool HasSurvivalInventory => _inventory is not null && _character is not null;
@@ -391,11 +398,13 @@ public partial class GameWindows : CanvasLayer
     public override void _Process(double delta)
     {
         if (IsContainerOpen && _containerStillThere is { } stillThere && !stillThere()) Close();
+        if (ConsoleWindowLiveness.ShouldAutoClose(IsConsoleOpen, _consoleStillThere)) Close();
     }
 
     /// <summary>Opens the <c>"Control block"</c> window for the console at <paramref name="consoleCell"/> in <paramref name="grid"/>,
-    /// as in the original when pressing F a second time on a console while holding its binding tool.</summary>
-    public void OpenConsoleWindow(BlockGrid grid, Vector3I consoleCell, ConsoleComponent component, Action? onSetCamera = null)
+    /// as in the original when pressing F a second time on a console while holding its binding tool. Closes automatically
+    /// if <paramref name="stillThere"/> reports the console or its grid vanished.</summary>
+    public void OpenConsoleWindow(BlockGrid grid, Vector3I consoleCell, ConsoleComponent component, Action? onSetCamera = null, Func<bool>? stillThere = null)
     {
         OpenStation = null;
         HideAllPanels();
@@ -404,6 +413,7 @@ public partial class GameWindows : CanvasLayer
         _consoleGroupCount = ConsoleBinding.ClampGroupCount(component.Buttons);
         _consoleGunsOnly = component.GunsOnly;
         _onSetCamera = onSetCamera;
+        _consoleStillThere = stillThere;
         RebuildConsoleGroupRows();
         _consolePanel.Visible = true;
         Reveal();
@@ -466,6 +476,11 @@ public partial class GameWindows : CanvasLayer
 
     void BeginKeyCapture(int groupIndex)
     {
+        if (!ConsoleWindowLiveness.CanMutateOrBind(IsConsoleOpen, _consoleStillThere))
+        {
+            Close();
+            return;
+        }
         if (_consoleGrid is null || groupIndex < 0 || groupIndex >= _consoleGroupCount) return;
         _waitingGroup = groupIndex;
         _askKeyCenter.Visible = true;
@@ -485,6 +500,12 @@ public partial class GameWindows : CanvasLayer
 
         if (IsListeningForKey && @event is InputEventKey { Pressed: true, Echo: false } keyEvent)
         {
+            if (!ConsoleWindowLiveness.CanMutateOrBind(IsConsoleOpen, _consoleStillThere))
+            {
+                Close();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
             var key = keyEvent.Keycode != Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;
             if (key != Key.Escape && _consoleGrid is not null)
             {

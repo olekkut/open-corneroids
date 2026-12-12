@@ -898,10 +898,19 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         _bindTool = new ActiveBindTool(grid, consoleCell, component, BindToolKind.Triggers);
     }
 
+    bool HasConsoleAt(BlockGrid grid, Vector3I consoleCell)
+    {
+        var obj = grid.ObjectAtOrigin(consoleCell) ?? grid.ObjectAt(consoleCell);
+        var block = obj?.Block ?? grid.Get(consoleCell);
+        return block != BlockPalette.Air && _grids.Palette.Item(block).Get<ConsoleComponent>() is not null;
+    }
+
     /// <summary>Opens the "Control block" window for a console. Also used by <c>--open=console</c>.</summary>
     public void OpenConsoleWindow(BlockGrid grid, Vector3I consoleCell, ConsoleComponent component)
     {
         if (_windows is null) return;
+        bool StillThere() => ConsoleWindowLiveness.IsConsoleAlive(grid, IsGridLive, g => HasConsoleAt(g, consoleCell));
+        if (!StillThere()) return;
         StopActions();
         grid.Consoles.GetOrCreate(consoleCell.ToInt3(), component.Buttons, component.GunsOnly);
         if (_bindTool is null)
@@ -911,9 +920,10 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         }
         _windows.OpenConsoleWindow(grid, consoleCell, component, onSetCamera: () =>
         {
+            if (!StillThere()) return;
             _mode.Deselect();
             _bindTool = new ActiveBindTool(grid, consoleCell, component, BindToolKind.Camera);
-        });
+        }, stillThere: StillThere);
     }
 
     /// <summary>Opens the "Power network" popup. Also used by <c>--open=power</c>.</summary>
