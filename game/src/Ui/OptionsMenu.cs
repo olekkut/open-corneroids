@@ -133,14 +133,17 @@ public static partial class OptionsMenu
         ok.Pressed += () => MenuOverlay.Ask(parent, "Save changes?", () =>
         {
             var mode = modes[Math.Max(0, resolution.Selected)];
-            Cvars.Set(Rules.ResolutionWidth, mode.W);
-            Cvars.Set(Rules.ResolutionHeight, mode.H);
-            Cvars.Set(Rules.Fullscreen, fullscreen.Checked);
-            Cvars.Set(Rules.VSync, vsync.Checked);
-            Cvars.Set(Rules.Lighting, lighting.Checked);
-            Cvars.Set(Rules.Ssao, Math.Max(0, ssao.Selected));
-            Cvars.Set(Rules.ViewDistance, ViewDistances[Math.Max(0, view.Selected)].Value);
-            Cvars.Set(Rules.Fov, Math.Round(fov.Value));
+            GameSettings.Batch(() =>
+            {
+                Cvars.Set(Rules.ResolutionWidth, mode.W);
+                Cvars.Set(Rules.ResolutionHeight, mode.H);
+                Cvars.Set(Rules.Fullscreen, fullscreen.Checked);
+                Cvars.Set(Rules.VSync, vsync.Checked);
+                Cvars.Set(Rules.Lighting, lighting.Checked);
+                Cvars.Set(Rules.Ssao, Math.Max(0, ssao.Selected));
+                Cvars.Set(Rules.ViewDistance, ViewDistances[Math.Max(0, view.Selected)].Value);
+                Cvars.Set(Rules.Fov, Math.Round(fov.Value));
+            });
             page.Close();
         }, onNo: page.Close);
         cancel.Pressed += page.Close;
