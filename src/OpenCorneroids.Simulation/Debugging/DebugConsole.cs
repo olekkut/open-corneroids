@@ -782,12 +782,12 @@ public sealed class DebugConsole
             if (token.Length == 1)
             {
                 result = current;
-                return true;
+                return float.IsFinite(result);
             }
             if (float.TryParse(token[1..], NumberStyles.Float, CultureInfo.InvariantCulture, out float offset) && float.IsFinite(offset))
             {
                 result = current + offset;
-                return true;
+                return float.IsFinite(result);
             }
             result = 0f;
             return false;

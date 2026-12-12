@@ -200,6 +200,20 @@ public class DebugConsoleTests
     }
 
     [Fact]
+    public void Teleport_RelativeOverflowToInfinity_IsRejected()
+    {
+        var console = new DebugConsole();
+        var start = new Vector3(2e38f, 0f, 0f);
+        var host = new FakeConsoleHost { Position = start };
+        console.Execute("sv_cheats 1", host);
+
+        var result = console.Execute("tp ~2e38 ~ ~", host);
+
+        Assert.True(result.IsError);
+        Assert.Equal(start, host.Position);
+    }
+
+    [Fact]
     public void Give_adds_items_by_id_colon_syntax_and_name_search()
     {
         var console = new DebugConsole();
