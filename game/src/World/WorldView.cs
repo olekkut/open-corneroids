@@ -7,6 +7,7 @@ using OpenCorneroids.Game.Player;
 using OpenCorneroids.Game.Settings;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Simulation.Debugging;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Settings;
 using OpenCorneroids.Simulation.Items;
 using OpenCorneroids.Simulation.Persistence;
@@ -291,7 +292,6 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         Player = camera;
         _eye = eye;
         camera.Fov = Cvars.Float(Simulation.Settings.Cvars.Fov);
-        Cvars.Changed += OnSettingChanged;
 
         // The player's own commands for every world (e.g. their favourite rules), on the first frame in the scene.
         _autoexecPending = GameSettings.TryReadConfig(GameSettings.AutoexecFile, out _, out _);
@@ -307,19 +307,32 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     /// <summary>Where pickups go: slot by slot from the hotbar as in the original, or topping up first (ours).</summary>
     static FillOrder FillOrderRule => InventorySize.FillOrderOf(Cvars.Bool(Simulation.Settings.Cvars.InventoryFillHotbarFirst));
 
+    readonly TreeSubscriptionGate _cvarSubscription = new();
+
     void OnSettingChanged(Cvar cvar, double value)
     {
-        if (cvar == Simulation.Settings.Cvars.Fov && IsInstanceValid(Player)) Player.Fov = (float)value;
+        if (cvar == Simulation.Settings.Cvars.Fov && Player is not null && IsInstanceValid(Player)) Player.Fov = (float)value;
         if (cvar == Simulation.Settings.Cvars.InventoryFillHotbarFirst && Inventory is not null) Inventory.Order = FillOrderRule;
         if (cvar == Simulation.Settings.Cvars.BatchObjects) BlockGrid.BatchingChanged();
         if (IsInsideTree()) Settings.Visuals.Changed(GetTree(), cvar, _environment);
     }
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        _cvarSubscription.OnEnterTree(() => Cvars.Changed += OnSettingChanged);
+        if (Player is not null && IsInstanceValid(Player))
+            Player.Fov = Cvars.Float(Simulation.Settings.Cvars.Fov);
+        if (Inventory is not null)
+            Inventory.Order = FillOrderRule;
+    }
+
     public override void _ExitTree()
     {
         // The store outlives this world; leaving the handler would keep the whole view alive.
-        Cvars.Changed -= OnSettingChanged;
+        _cvarSubscription.OnExitTree(() => Cvars.Changed -= OnSettingChanged);
         Voxels?.Parts.Clear();
+        base._ExitTree();
     }
 
     /// <summary>
