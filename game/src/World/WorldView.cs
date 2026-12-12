@@ -687,7 +687,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
                 .OrderBy(s => s.ToGlobal(s.Mass.CenterOfMass.ToGodot()).DistanceSquaredTo(Player.GlobalPosition))
                 .First();
         }
-        else if (int.TryParse(selector, out int idx) && idx >= 1 && idx <= Grids.Ships.Count)
+        else if (InvariantParsing.TryParseInt(selector, out int idx) && idx >= 1 && idx <= Grids.Ships.Count)
         {
             chosen = Grids.Ships[idx - 1];
         }
@@ -719,7 +719,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
             return "Could not build demo ship (no free space or missing hull/thruster blocks in itemset).";
         LaunchConsole();
         return Grids.Ships.Count > before
-            ? $"Built and launched {Grids.Ships[^1].Name} ({Grids.Ships[^1].BlockCount} blocks, mass {Grids.Ships[^1].Mass.Mass:0.#})."
+            ? FormattableString.Invariant($"Built and launched {Grids.Ships[^1].Name} ({Grids.Ships[^1].BlockCount} blocks, mass {Grids.Ships[^1].Mass.Mass:0.#}).")
             : "Built demo ship structure on the static grid.";
     }
 
@@ -728,7 +728,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         int before = Grids.Ships.Count;
         LaunchConsole();
         return Grids.Ships.Count > before
-            ? $"Launched {Grids.Ships[^1].Name} ({Grids.Ships[^1].BlockCount} blocks)."
+            ? FormattableString.Invariant($"Launched {Grids.Ships[^1].Name} ({Grids.Ships[^1].BlockCount} blocks).")
             : "No unlaunched console found in the static world.";
     }
 

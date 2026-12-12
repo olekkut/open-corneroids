@@ -1,3 +1,4 @@
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 
 namespace OpenCorneroids.Game;
@@ -207,7 +208,7 @@ public sealed class GameArgs
                     else Godot.GD.PushWarning($"--hold: '{value}' is not action[+action...]:seconds");
                     break;
                 case "--frames":
-                    if (int.TryParse(value, out var frames) && frames > 0) parsed.Frames = frames;
+                    if (InvariantParsing.TryParseInt(value, out var frames) && frames > 0) parsed.Frames = frames;
                     else Godot.GD.PushWarning($"--frames: '{value}' is not a positive whole number");
                     break;
                 case "--seconds":
@@ -217,11 +218,11 @@ public sealed class GameArgs
                     else Godot.GD.PushWarning($"--seconds: '{value}' is not a positive number of seconds");
                     break;
                 case "--preview-ship":
-                    if (int.TryParse(value, out var previewShip)) parsed.PreviewShip = previewShip;
+                    if (InvariantParsing.TryParseInt(value, out var previewShip)) parsed.PreviewShip = previewShip;
                     else Godot.GD.PushWarning($"--preview-ship: '{value}' is not an item id");
                     break;
                 case "--place-on-ship":
-                    if (int.TryParse(value, out var placeOnShip)) parsed.PlaceOnShip = placeOnShip;
+                    if (InvariantParsing.TryParseInt(value, out var placeOnShip)) parsed.PlaceOnShip = placeOnShip;
                     else Godot.GD.PushWarning($"--place-on-ship: '{value}' is not an item id");
                     break;
                 case "--texture-mapping":
@@ -230,29 +231,29 @@ public sealed class GameArgs
                     else Godot.GD.PushWarning($"--texture-mapping: '{value}' is not stretch or tile");
                     break;
                 case "--orientation":
-                    if (int.TryParse(value, out var orientation) && Simulation.Shapes.Orientation.IsValidIndex(orientation))
+                    if (InvariantParsing.TryParseInt(value, out var orientation) && Simulation.Shapes.Orientation.IsValidIndex(orientation))
                         parsed.Orientation = orientation;
                     else Godot.GD.PushWarning($"--orientation: '{value}' is not a whole number from 0 to 23");
                     break;
                 case "--preview":
-                    if (int.TryParse(value, out var preview)) parsed.Preview = preview;
+                    if (InvariantParsing.TryParseInt(value, out var preview)) parsed.Preview = preview;
                     else Godot.GD.PushWarning($"--preview: '{value}' is not an item id");
                     break;
                 case "--preview-space":
-                    if (int.TryParse(value, out var previewSpace)) parsed.PreviewSpace = previewSpace;
+                    if (InvariantParsing.TryParseInt(value, out var previewSpace)) parsed.PreviewSpace = previewSpace;
                     else Godot.GD.PushWarning($"--preview-space: '{value}' is not an item id");
                     break;
                 case "--beacon": parsed.Beacon = value; break;
                 case "--select":
-                    if (int.TryParse(value, out var select)) parsed.Select = select;
+                    if (InvariantParsing.TryParseInt(value, out var select)) parsed.Select = select;
                     else Godot.GD.PushWarning($"--select: '{value}' is not an item id");
                     break;
                 case "--focus":
-                    if (int.TryParse(value, out var focus)) parsed.Focus = focus;
+                    if (InvariantParsing.TryParseInt(value, out var focus)) parsed.Focus = focus;
                     else Godot.GD.PushWarning($"--focus: '{value}' is not an item id");
                     break;
                 case "--seed":
-                    if (int.TryParse(value, out var seed)) parsed.Seed = seed;
+                    if (InvariantParsing.TryParseInt(value, out var seed)) parsed.Seed = seed;
                     else Godot.GD.PushWarning($"--seed: '{value}' is not a whole number");
                     break;
             }
@@ -279,7 +280,7 @@ public sealed class GameArgs
         {
             var parts = entry.Split(':', 2);
             int count = 1;
-            if (int.TryParse(parts[0], out var itemId) && (parts.Length == 1 || int.TryParse(parts[1], out count)) && count > 0)
+            if (InvariantParsing.TryParseInt(parts[0], out var itemId) && (parts.Length == 1 || InvariantParsing.TryParseInt(parts[1], out count)) && count > 0)
                 yield return (itemId, count);
             else
                 Godot.GD.PushWarning($"--give: ignoring '{entry}', expected itemId:count");

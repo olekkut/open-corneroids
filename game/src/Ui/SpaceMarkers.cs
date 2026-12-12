@@ -120,7 +120,7 @@ public partial class SpaceMarkers : Control
         foreach (var asteroid in _asteroids)
         {
             var center = world.ToGlobal(asteroid.Center.ToGodot());
-            Mark(camera, eye, center, asteroid.Radius, asteroid, static (a, _) => $"{((Cluster)a).Mass:0} tn", AsteroidColor);
+            Mark(camera, eye, center, asteroid.Radius, asteroid, static (a, _) => FormattableString.Invariant($"{((Cluster)a).Mass:0} tn"), AsteroidColor);
         }
         foreach (var ship in _grids.Ships)
         {
@@ -128,9 +128,9 @@ public partial class SpaceMarkers : Control
             if (mass.IsMassless) continue;
             var center = ship.ToGlobal(mass.CenterOfMass.ToGodot());
             if (ship.IsAsteroid)
-                Mark(camera, eye, center, ship.GridSize * 0.5f, ship, static (s, m) => $"{m:0} tn", AsteroidColor);
+                Mark(camera, eye, center, ship.GridSize * 0.5f, ship, static (s, m) => FormattableString.Invariant($"{m:0} tn"), AsteroidColor);
             else
-                Mark(camera, eye, center, ship.GridSize * 0.5f, ship, static (s, m) => $"{((ShipGrid)s).Name}  {m:0} tn", ShipColor);
+                Mark(camera, eye, center, ship.GridSize * 0.5f, ship, static (s, m) => FormattableString.Invariant($"{((ShipGrid)s).Name}  {m:0} tn"), ShipColor);
         }
         _relabel = false;
     }
@@ -165,7 +165,7 @@ public partial class SpaceMarkers : Control
         if (_relabel || !_labels.TryGetValue(marked, out var texts))
         {
             float mass = marked is ShipGrid ship ? ship.Mass.Mass : 0;
-            _labels[marked] = texts = ($"{distance:0} m", label(marked, mass));
+            _labels[marked] = texts = (FormattableString.Invariant($"{distance:0} m"), label(marked, mass));
         }
         DrawString(font, bar + new Vector2(5, -2), texts.Distance, HorizontalAlignment.Left, -1, 13, c);
         DrawString(font, bar + new Vector2(5, 13), texts.Label, HorizontalAlignment.Left, -1, 13, c);

@@ -108,7 +108,7 @@ public static partial class OptionsMenu
         if (!modes.Contains((screen.X, screen.Y))) modes.Add((screen.X, screen.Y));
         modes = [.. modes.Take(1), .. modes.Skip(1).Distinct().OrderBy(m => m.W * m.H)];
         int currentMode = Math.Max(0, modes.IndexOf((Cvars.Int(Rules.ResolutionWidth), Cvars.Int(Rules.ResolutionHeight))));
-        var resolution = ClassicWidgets.DropDown(modes.Select(m => m.W == 0 ? "Desktop" : $"{m.W} x {m.H}"), currentMode, new Vector2(350, 30));
+        var resolution = ClassicWidgets.DropDown(modes.Select(m => m.W == 0 ? "Desktop" : FormattableString.Invariant($"{m.W} x {m.H}")), currentMode, new Vector2(350, 30));
         Row(grid, "Resolution:", resolution);
 
         var fullscreen = ClassicCheckBox.Create("", Cvars.Bool(Rules.Fullscreen));
@@ -122,7 +122,7 @@ public static partial class OptionsMenu
         int distance = Array.FindIndex(ViewDistances, d => d.Value == Cvars.Int(Rules.ViewDistance));
         var view = ClassicWidgets.DropDown(ViewDistances.Select(d => d.Name), distance < 0 ? 1 : distance, new Vector2(200, 30));
         Row(grid, "View distance:", view);
-        var fov = ClassicSlider.Create(45, 135, 1, Cvars.Float(Rules.Fov), 200, v => $"{v:0}°");
+        var fov = ClassicSlider.Create(45, 135, 1, Cvars.Float(Rules.Fov), 200, v => FormattableString.Invariant($"{v:0}°"));
         Row(grid, "Field of view:", fov);
 
         // Nothing applies until Ok, which asks first, as in the original; Cancel or Esc throws the changes away.

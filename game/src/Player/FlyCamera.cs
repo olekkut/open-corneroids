@@ -1696,7 +1696,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         string bindStatus = _bindTool is { } bt
             ? (bt.Kind == BindToolKind.Camera ? "   [Camera binding tool]" : "   [Console binding tool]")
             : _beaconTool ? "   [Beacon tool]" : "";
-        _hud.SetStatus($"FPS {_fps}   position {p.X:0},{p.Y:0},{p.Z:0}" + (_riding is { } aboard ? $"   aboard {aboard.Name}" : "") +
+        _hud.SetStatus(FormattableString.Invariant($"FPS {_fps}   position {p.X:0},{p.Y:0},{p.Z:0}") + (_riding is { } aboard ? $"   aboard {aboard.Name}" : "") +
                        _mode.Status + bindStatus +
                        (turnable ? $"   orientation {_mode.Orientation.Describe()}" : "") +
                        (TryGetLiveTarget(out var lookedTarget, out var looked)
@@ -1781,10 +1781,10 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
             : "console bindings";
         _hud.SetStatus(FormattableString.Invariant(
             $"FPS {_fps}   piloting {ship.Name} ({controlMode})   position {position.X:0},{position.Y:0},{position.Z:0}   speed {ship.LinearVelocity.Length():0.0} m/s   ") +
-            $"heading {heading}°  pitch {Signed(pitch)}°  roll {Signed(roll)}°   " +
+            FormattableString.Invariant($"heading {heading}°  pitch {Signed(pitch)}°  roll {Signed(roll)}°   ") +
             $"turning pitch {Signed(turn.X)}  yaw {Signed(turn.Y)}  roll {Signed(turn.Z)} °/s\n" +
             FormattableString.Invariant($"mass {ship.Mass.Mass:0.#}   power balance {(balance >= 0 ? "+" : "")}{balance:0.#} ({supply:0.#}/{demand:0.#})   ") +
-            $"thrusters {ship.Systems.Firing}/{ship.Systems.Thrusters.Count} firing   " +
+            FormattableString.Invariant($"thrusters {ship.Systems.Firing}/{ship.Systems.Thrusters.Count} firing   ") +
             $"view {View.ToString().ToLowerInvariant()}");
     }
 
@@ -1816,7 +1816,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         if (_fpsFrames++ > 0) _fpsWindow += delta;
         if (_fpsWindow >= 0.5 || _fpsFrames > 120)
         {
-            _fps = $"{(_fpsFrames - 1) / _fpsWindow:0}";
+            _fps = FormattableString.Invariant($"{(_fpsFrames - 1) / _fpsWindow:0}");
             (_fpsFrames, _fpsWindow) = (1, 0);
         }
     }

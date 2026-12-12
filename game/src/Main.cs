@@ -179,7 +179,7 @@ public partial class Main : Node
         {
             System.IO.Directory.CreateDirectory(record);
             if (GetViewport().GetTexture()?.GetImage() is { } frame)
-                frame.SavePng(System.IO.Path.Combine(record, $"frame_{_recorded++:0000}.png"));
+                frame.SavePng(System.IO.Path.Combine(record, FormattableString.Invariant($"frame_{_recorded++:0000}.png")));
             _nextRecord = _worldSeconds + 1.0 / 15;
         }
         if (!_timedPolicy.IsDue(_worldFrames, _worldSeconds)) return;
@@ -187,7 +187,7 @@ public partial class Main : Node
         int measured = _worldFrames - measureFrom;
         if (seconds > 0 && measured > 0)
         {
-            GD.Print($"Measured {measured / seconds:0} FPS over {measured} frames");
+            GD.Print(FormattableString.Invariant($"Measured {measured / seconds:0} FPS over {measured} frames"));
             GD.Print($"Frame timers (ms per frame, average/worst): {PerfMonitor.RunSummary()}");
         }
         var moment = FormattableString.Invariant($"frame {_worldFrames}, {_worldSeconds:0.###} s");

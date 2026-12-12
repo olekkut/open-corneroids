@@ -1,9 +1,11 @@
+using System.Globalization;
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Discovery;
 using OpenCorneroids.Game.Content;
 using OpenCorneroids.Game.Persistence;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Persistence;
 
 namespace OpenCorneroids.Game.Ui;
@@ -137,7 +139,7 @@ public partial class MainMenu : Control
                 return;
             }
             info.Text = $"Itemset: {world!.Itemset.Name} [{world.Itemset.PackId}]\n" +
-                        $"Saved: {world.SavedAt.LocalDateTime:yyyy-MM-dd HH:mm}\n" +
+                        $"Saved: {InvariantParsing.FormatSavedTimestamp(world.SavedAt.LocalDateTime)}\n" +
                         $"Mode: {(world.Creative ? "creative" : "survival")}" +
                         (Path.GetFileName(path).Equals(WorldStore.FileNameFor(world.Name), StringComparison.OrdinalIgnoreCase)
                             ? "" : $"\nFile: {Path.GetFileName(path)}");
@@ -206,7 +208,7 @@ public partial class MainMenu : Control
         AddRow(grid, "Itemset:", itemsets);
 
         // Ours: the seed, texture packs and creative rules.
-        var seed = ClassicWidgets.TextBox(((int)(GD.Randi() % 1_000_000)).ToString());
+        var seed = ClassicWidgets.TextBox(((int)(GD.Randi() % 1_000_000)).ToString(CultureInfo.InvariantCulture));
         seed.PlaceholderText = "number or any text; empty for random";
         AddRow(grid, "Seed:", seed);
 

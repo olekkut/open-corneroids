@@ -101,8 +101,8 @@ public partial class CharacterPanel : ClassicWindow
             view.TooltipText = item is null ? Names[slot].Name : $"{item.Name} (click to take off)";
             view.SetLook(ItemSlot.Look.Normal);
         }
-        var buffs = _suit.Buffs.Select(b => $"{_itemset.ItemsById.GetValueOrDefault(b.ItemId)?.Name ?? $"item {b.ItemId}"} {Math.Ceiling(b.SecondsLeft):0} s");
-        _stats.Text = $"Health: {_suit.MaxHealth}\nArmor: {_suit.Armor}\nPower recharge: {_suit.PowerRecharge}" +
+        var buffs = _suit.Buffs.Select(b => FormattableString.Invariant($"{_itemset.ItemsById.GetValueOrDefault(b.ItemId)?.Name ?? FormattableString.Invariant($"item {b.ItemId}")} {Math.Ceiling(b.SecondsLeft):0} s"));
+        _stats.Text = FormattableString.Invariant($"Health: {_suit.MaxHealth}\nArmor: {_suit.Armor}\nPower recharge: {_suit.PowerRecharge}") +
                       string.Concat(buffs.Select(b => "\n" + b));
     }
 }

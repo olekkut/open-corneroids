@@ -1,4 +1,3 @@
-using System.Text;
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Discovery;
@@ -134,7 +133,7 @@ public static class WorldSaves
         var names = List().Select(w => w.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (int n = 1; ; n++)
         {
-            var name = $"Asteroid {n}";
+            var name = FormattableString.Invariant($"Asteroid {n}");
             if (!names.Contains(name) && !File.Exists(PathFor(name))) return name;
         }
     }
@@ -144,13 +143,6 @@ public static class WorldSaves
     /// and empty text gets a random seed. The hash is our own FNV-1a, not <see cref="string.GetHashCode()"/>, which
     /// changes between runs.
     /// </summary>
-    public static int ParseSeed(string text)
-    {
-        text = text.Trim();
-        if (text.Length == 0) return (int)(GD.Randi() & int.MaxValue);
-        if (int.TryParse(text, out var seed)) return seed;
-        uint hash = 2166136261;
-        foreach (var b in Encoding.UTF8.GetBytes(text)) hash = (hash ^ b) * 16777619;
-        return (int)hash;
-    }
+    public static int ParseSeed(string text) =>
+        InvariantParsing.ParseSeed(text, static () => (int)(GD.Randi() & int.MaxValue));
 }

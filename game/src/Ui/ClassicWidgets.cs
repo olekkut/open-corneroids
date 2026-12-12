@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.Ui;
 
@@ -120,7 +121,7 @@ public partial class ClassicSlider : HBoxContainer
 {
     HSlider _slider = null!;
     Label _value = null!;
-    Func<double, string> _format = v => v.ToString("0.##");
+    Func<double, string> _format = InvariantParsing.FormatSliderValue;
 
     public event Action<double>? ValueChanged;
 
