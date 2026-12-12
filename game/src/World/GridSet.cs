@@ -1,5 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Simulation.GameRules;
+using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
 using ShipLaunch = OpenCorneroids.Simulation.Ships.Launch;
 using Orientation = OpenCorneroids.Simulation.Shapes.Orientation;
@@ -368,21 +370,37 @@ public sealed partial class GridSet
     /// Places a block in empty space when no existing grid is within <see cref="ConsoleBinding.MaxAttachmentDistance"/>,
     /// starting a new floating ship whose first block sits centred at <paramref name="worldPos"/>.
     /// </summary>
-    public (ShipGrid? Ship, string? Problem) CreateFloatingShip(ushort block, Vector3 worldPos, Orientation orientation)
+    public (ShipGrid? Ship, string? Problem) CreateFloatingShip(ushort block, Vector3 worldPos, Orientation orientation, Func<bool>? pay = null)
     {
         long shipCells = 0;
         foreach (var existing in _ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
-        if (ShipLaunch.FleetProblem(_ships.Count, shipCells) is { } full) return (null, full);
-
-        var origin = new Vector3I(ShipLaunch.ShipGridSize / 2, ShipLaunch.ShipGridSize / 2, ShipLaunch.ShipGridSize / 2);
         var shape = Palette.Shape(block);
-        var size = shape is not null ? (Vector3)shape.RotatedSize(orientation).ToGodot() : Vector3.One;
-        var ship = AddShip();
-        ship.Position = worldPos - ((Vector3)origin + size * 0.5f);
-        if (shape is not null)
-            ship.AddObject(block, origin.ToInt3(), orientation);
-        else
-            ship.Set(origin, block, orientation);
-        return (ship, null);
+        var rotatedSize = shape?.RotatedSize(orientation) ?? new Int3(1, 1, 1);
+
+        ShipGrid? created = null;
+        var (_, problem) = FloatingShipPlacement.TryExecute(
+            rotatedSize,
+            _ships.Count,
+            shipCells,
+            pay ?? (() => true),
+            originInt =>
+            {
+                var origin = originInt.ToGodot();
+                var size = (Vector3)rotatedSize.ToGodot();
+                var ship = AddShip();
+                ship.Position = worldPos - ((Vector3)origin + size * 0.5f);
+                bool placed = shape is not null
+                    ? ship.AddObject(block, originInt, orientation) is not null
+                    : ship.Set(origin, block, orientation);
+                if (!placed)
+                {
+                    RemoveShip(ship);
+                    return false;
+                }
+                created = ship;
+                return true;
+            },
+            ShipLaunch.ShipGridSize);
+        return (created, problem);
     }
 }

@@ -2,6 +2,7 @@ using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
 using Orientation = OpenCorneroids.Simulation.Shapes.Orientation;
@@ -207,7 +208,9 @@ public abstract class PlayMode
 
         long shipCells = 0;
         foreach (var existing in Grids.Ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
-        var fleetProblem = Launch.FleetProblem(Grids.Ships.Count, shipCells);
+        var rotatedSize = shape?.RotatedSize(Orientation) ?? new Int3(1, 1, 1);
+        var fleetProblem = Launch.FleetProblem(Grids.Ships.Count, shipCells)
+                           ?? FloatingShipPlacement.PlanOrigin(rotatedSize, Launch.ShipGridSize).Problem;
         return new SpacePlacementPlan(block, worldPos, null, Vector3I.Zero, shape, Orientation, null, fleetProblem);
     }
 
@@ -226,8 +229,7 @@ public abstract class PlayMode
                 return CanPlaceAt(eye, grid, plan.LocalOrigin) && pay() && grid.Set(plan.LocalOrigin, block, plan.Orientation);
             return pay() && grid.AddObject(block, plan.LocalOrigin.ToInt3(), plan.Orientation) is not null;
         }
-        if (!pay()) return false;
-        var (ship, createProblem) = Grids.CreateFloatingShip(block, plan.WorldCenter, plan.Orientation);
+        var (ship, createProblem) = Grids.CreateFloatingShip(block, plan.WorldCenter, plan.Orientation, pay);
         if (createProblem is not null)
         {
             Hud.Flash(createProblem, warning: true);
