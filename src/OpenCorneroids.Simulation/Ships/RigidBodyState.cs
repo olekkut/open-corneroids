@@ -213,6 +213,8 @@ public sealed class RigidBodyState
 
     static Vector3 SlowDown(Vector3 v, float delta, float stopThreshold)
     {
+        if (!(delta > 0) || !float.IsFinite(delta))
+            return v;
         float length = v.Length();
         if (length <= stopThreshold || length - delta <= stopThreshold)
             return Vector3.Zero;
