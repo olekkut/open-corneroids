@@ -447,4 +447,52 @@ public class SpaceboxStructureBridgeTests
         msHuge.Position = 0;
         Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(msHuge));
     }
+
+    [Fact]
+    public void RoundTrip_PreservesShipName()
+    {
+        var cells = new ushort[16 * 16 * 16];
+        cells[WorldSnapshot.CellIndex(16, 0, 0, 0)] = 1;
+        var ship = new ShipSnapshot(
+            Position: Vector3.Zero,
+            Rotation: Quaternion.Identity,
+            LinearVelocity: Vector3.Zero,
+            AngularVelocity: Vector3.Zero,
+            Size: 16,
+            Palette: [WorldSnapshot.AirBlockId, 11],
+            Cells: cells)
+        {
+            Name = "Star Hopper",
+        };
+
+        using var ms = new MemoryStream();
+        SpaceboxStructureBridge.Export(ship, ms);
+        ms.Position = 0;
+
+        var imported = SpaceboxStructureBridge.Import(ms, "FallbackName");
+        Assert.Equal("Star Hopper", imported.Name);
+
+        // Chunked import preserves NBT "name" and falls back when absent
+        var chunk = new NbtCompound();
+        chunk.SetByte("index_x", 0);
+        chunk.SetByte("index_y", 0);
+        chunk.SetByte("index_z", 0);
+        chunk.SetByteArray("blocks", [1]);
+        chunk.Add(new NbtList("palette_blocks", NbtTagType.String)
+        {
+            new NbtString("default:air"),
+            new NbtString("default:steel_hull"),
+        });
+        var entity = new NbtCompound("entity");
+        entity.Add(new NbtList("chunks", NbtTagType.Compound) { chunk });
+        var root = new NbtCompound();
+        root.SetInt("format", 1);
+        root.SetString("name", "Chunked Cruiser");
+        root.Add(entity);
+
+        using var chunkedMs = new MemoryStream();
+        NbtWriter.WriteRootToGzip(chunkedMs, root);
+        chunkedMs.Position = 0;
+        Assert.Equal("Chunked Cruiser", SpaceboxStructureBridge.Import(chunkedMs, "Fallback").Name);
+    }
 }

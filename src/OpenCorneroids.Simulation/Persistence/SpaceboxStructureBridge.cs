@@ -632,6 +632,7 @@ public static class SpaceboxStructureBridge
                         GetIntFromTag(cellTag[0]),
                         GetIntFromTag(cellTag[1]),
                         GetIntFromTag(cellTag[2]));
+                    if (!InGrid(consoleCell, S)) continue;
 
                     Int3? cameraCell = null;
                     if (cTag.Contains("Camera"))
@@ -639,10 +640,11 @@ public static class SpaceboxStructureBridge
                         var camTag = cTag.GetList("Camera");
                         if (camTag != null && camTag.Count == 3)
                         {
-                            cameraCell = new Int3(
+                            var cam = new Int3(
                                 GetIntFromTag(camTag[0]),
                                 GetIntFromTag(camTag[1]),
                                 GetIntFromTag(camTag[2]));
+                            if (InGrid(cam, S)) cameraCell = cam;
                         }
                     }
 
@@ -655,6 +657,7 @@ public static class SpaceboxStructureBridge
                             foreach (var gTag in groupsTag.OfType<NbtCompound>())
                             {
                                 int gIndex = gTag.GetInt("Index", 0);
+                                if (gIndex < 0 || gIndex >= 10) continue;
                                 string gKey = gTag.GetString("Key", "Space");
                                 var targets = new List<Int3>();
 
@@ -667,14 +670,16 @@ public static class SpaceboxStructureBridge
                                         {
                                             if (tItem is NbtList tList && tList.Count == 3)
                                             {
-                                                targets.Add(new Int3(
+                                                var t = new Int3(
                                                     GetIntFromTag(tList[0]),
                                                     GetIntFromTag(tList[1]),
-                                                    GetIntFromTag(tList[2])));
+                                                    GetIntFromTag(tList[2]));
+                                                if (InGrid(t, S)) targets.Add(t);
                                             }
                                             else if (tItem is NbtIntArray tArr && tArr.Value.Length == 3)
                                             {
-                                                targets.Add(new Int3(tArr.Value[0], tArr.Value[1], tArr.Value[2]));
+                                                var t = new Int3(tArr.Value[0], tArr.Value[1], tArr.Value[2]);
+                                                if (InGrid(t, S)) targets.Add(t);
                                             }
                                         }
                                     }
@@ -690,6 +695,10 @@ public static class SpaceboxStructureBridge
             }
         }
 
+        string shipName = root.TryGet<NbtString>("Name", out var flatNameTag) && !string.IsNullOrWhiteSpace(flatNameTag.Value)
+            ? flatNameTag.Value
+            : name;
+
         return new ShipSnapshot(
             Position: Vector3.Zero,
             Rotation: Quaternion.Identity,
@@ -701,6 +710,7 @@ public static class SpaceboxStructureBridge
         {
             Turned = turned,
             Consoles = consoles,
+            Name = shipName,
         };
     }
 
@@ -722,6 +732,8 @@ public static class SpaceboxStructureBridge
             var blocks = chunkTag.GetByteArray("blocks");
             var paletteList = chunkTag.GetList("palette_blocks");
             if (blocks == null || paletteList == null) continue;
+            if (blocks.Length > 32768)
+                throw new WorldSaveException($"Chunk blocks array length {blocks.Length} exceeds maximum 32x32x32 chunk size (32768).");
 
             var paletteNames = new string[paletteList.Count];
             for (int i = 0; i < paletteList.Count; i++)
@@ -743,7 +755,8 @@ public static class SpaceboxStructureBridge
                     int flatIdx = directions[d];
                     int dir = directions[d + 1];
                     int rot = rotMap.TryGetValue(flatIdx, out var rVal) ? rVal : 0;
-                    orients[flatIdx] = (byte)((dir * 4 + rot) % 24);
+                    long rawOrient = (long)dir * 4 + rot;
+                    orients[flatIdx] = (byte)(((rawOrient % 24) + 24) % 24);
                 }
             }
 
@@ -788,7 +801,8 @@ public static class SpaceboxStructureBridge
             {
                 Objects = [],
                 Turned = [],
-                Consoles = []
+                Consoles = [],
+                Name = shipName,
             };
         }
 
@@ -804,17 +818,18 @@ public static class SpaceboxStructureBridge
             maxZ = Math.Max(maxZ, b.wz);
         }
 
-        int sx = maxX - minX + 1;
-        int sy = maxY - minY + 1;
-        int sz = maxZ - minZ + 1;
+        long sx = (long)maxX - minX + 1;
+        long sy = (long)maxY - minY + 1;
+        long sz = (long)maxZ - minZ + 1;
 
-        int maxDim = Math.Max(sx, Math.Max(sy, sz));
-        int S = 16;
-        while (S < maxDim && S < MaxDimension) S *= 2;
-        if (S > MaxDimension)
+        long maxDim = Math.Max(sx, Math.Max(sy, sz));
+        if (maxDim > MaxDimension)
         {
             throw new WorldSaveException($"Structure dimensions [{sx}, {sy}, {sz}] exceed maximum supported size of {MaxDimension}.");
         }
+
+        int S = 16;
+        while (S < maxDim) S *= 2;
 
         var shipPalette = new List<int> { WorldSnapshot.AirBlockId };
         var blockIdToPalIdx = new Dictionary<int, ushort> { { WorldSnapshot.AirBlockId, 0 } };
@@ -842,7 +857,7 @@ public static class SpaceboxStructureBridge
                 int cellIndex = (lz * S + ly) * S + lx;
                 cells[cellIndex] = palIdx;
 
-                if (b.orientation > 0)
+                if (b.orientation > 0 && b.orientation < 24)
                 {
                     turnedList.Add(new TurnedCell(new Int3(lx, ly, lz), b.orientation));
                 }
@@ -866,7 +881,8 @@ public static class SpaceboxStructureBridge
         {
             Objects = [],
             Turned = turnedList,
-            Consoles = consoles
+            Consoles = consoles,
+            Name = shipName,
         };
     }
 
@@ -979,7 +995,7 @@ public static class SpaceboxStructureBridge
         var root = new NbtCompound();
         root.SetInt("Version", 1);
         root.SetInt("format", 1);
-        root.SetString("Name", "Ship");
+        root.SetString("Name", string.IsNullOrWhiteSpace(ship.Name) ? "Ship" : ship.Name);
         root.SetString("Author", author ?? "OpenCorneroids");
 
         var sizeTag = new NbtList("Size", NbtTagType.Int)
@@ -1174,6 +1190,9 @@ public static class SpaceboxStructureBridge
 
         return $"default:block_{blockId}";
     }
+
+    private static bool InGrid(Int3 p, int size) =>
+        p.X >= 0 && p.Y >= 0 && p.Z >= 0 && p.X < size && p.Y < size && p.Z < size;
 
     private static int GetIntFromTag(NbtTag tag)
     {

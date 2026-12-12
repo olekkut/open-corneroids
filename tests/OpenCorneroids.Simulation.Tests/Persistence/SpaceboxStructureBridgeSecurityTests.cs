@@ -738,6 +738,134 @@ public class SpaceboxStructureBridgeSecurityTests
         Assert.IsType<InvalidDataException>(ex.InnerException);
     }
 
+    [Fact]
+    public void ImportChunked_NegativeDirection_WrapsToValidOrientation()
+    {
+        var chunk = new NbtCompound();
+        chunk.SetByte("index_x", 0);
+        chunk.SetByte("index_y", 0);
+        chunk.SetByte("index_z", 0);
+        chunk.SetByteArray("blocks", [1]);
+        chunk.Add(new NbtList("palette_blocks", NbtTagType.String)
+        {
+            new NbtString("default:air"),
+            new NbtString("default:steel_hull"),
+        });
+        chunk.SetIntArray("directions", [0, -1]);
+        chunk.SetIntArray("rotations", [0, 0]);
+
+        var entity = new NbtCompound("entity");
+        entity.Add(new NbtList("chunks", NbtTagType.Compound) { chunk });
+
+        var root = new NbtCompound();
+        root.SetInt("format", 1);
+        root.SetString("name", "NegDirShip");
+        root.Add(entity);
+
+        using var ms = CompressRoot(root);
+        var ship = SpaceboxStructureBridge.Import(ms);
+
+        var turned = Assert.Single(ship.Turned);
+        Assert.InRange(turned.Orientation, 1, Orientation.Count - 1);
+        _ = Orientation.FromIndex(turned.Orientation);
+
+        // Oversized chunk blocks array (> 32768) must be rejected cleanly
+        chunk.SetByteArray("blocks", new byte[32769]);
+        using var badChunkMs = CompressRoot(root);
+        Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(badChunkMs));
+    }
+
+    [Fact]
+    public void ImportChunked_SpanExceedingMaxDimension_ThrowsWorldSaveException()
+    {
+        static NbtCompound SingleBlockChunk(sbyte cx)
+        {
+            var c = new NbtCompound();
+            c.SetByte("index_x", unchecked((byte)cx));
+            c.SetByte("index_y", 0);
+            c.SetByte("index_z", 0);
+            c.SetByteArray("blocks", [1]);
+            c.Add(new NbtList("palette_blocks", NbtTagType.String)
+            {
+                new NbtString("default:air"),
+                new NbtString("default:steel_hull"),
+            });
+            return c;
+        }
+
+        // Chunks at x = 0 and x = 17 span 17*32 + 1 = 545 blocks (> MaxDimension 512)
+        var entity = new NbtCompound("entity");
+        entity.Add(new NbtList("chunks", NbtTagType.Compound)
+        {
+            SingleBlockChunk(0),
+            SingleBlockChunk(17),
+        });
+        var root = new NbtCompound();
+        root.SetInt("format", 1);
+        root.Add(entity);
+
+        using var ms = CompressRoot(root);
+        Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(ms));
+    }
+
+    [Fact]
+    public void Import_OutOfRangeConsoleCoordsAndGroupIndex_FilteredOrRejected()
+    {
+        var root = CreateMinimalValidRootCompound(2, 2, 2);
+        var consoles = new NbtList("Consoles", NbtTagType.Compound);
+
+        // Out-of-bounds console cell (must be dropped)
+        var badConsole = new NbtCompound();
+        badConsole.Add(new NbtList("Cell", NbtTagType.Int) { 99, 0, 0 });
+        consoles.Add(badConsole);
+
+        // Valid console cell with out-of-bounds camera, invalid group indices, and an out-of-bounds target
+        var goodConsole = new NbtCompound();
+        goodConsole.Add(new NbtList("Cell", NbtTagType.Int) { 0, 0, 0 });
+        goodConsole.Add(new NbtList("Camera", NbtTagType.Int) { -1, 0, 0 });
+
+        var groups = new NbtList("Groups", NbtTagType.Compound);
+        var validGroup = new NbtCompound();
+        validGroup.SetInt("Index", 0);
+        validGroup.SetString("Key", "Space");
+        validGroup.Add(new NbtList("Targets", NbtTagType.List)
+        {
+            new NbtList(NbtTagType.Int) { 1, 0, 0 },
+            new NbtList(NbtTagType.Int) { 20, 0, 0 },
+        });
+        groups.Add(validGroup);
+
+        var highGroup = new NbtCompound();
+        highGroup.SetInt("Index", 12);
+        highGroup.SetString("Key", "W");
+        groups.Add(highGroup);
+
+        var negGroup = new NbtCompound();
+        negGroup.SetInt("Index", -1);
+        negGroup.SetString("Key", "S");
+        groups.Add(negGroup);
+
+        goodConsole.Add(groups);
+        consoles.Add(goodConsole);
+        root.Add(consoles);
+
+        using var ms = CompressRoot(root);
+        var ship = SpaceboxStructureBridge.Import(ms);
+
+        var console = Assert.Single(ship.Consoles);
+        Assert.Equal(new Int3(0, 0, 0), console.Cell);
+        Assert.Null(console.Camera);
+        var group = Assert.Single(console.Groups);
+        Assert.Equal(0, group.Index);
+        Assert.Equal([new Int3(1, 0, 0)], group.Targets);
+
+        // Must serialize cleanly via WorldSaveFormat.Write without validation errors
+        var world = SaveFixtures.SmallWorld() with { Ships = [ship] };
+        using var outMs = new MemoryStream();
+        WorldSaveFormat.Write(outMs, world);
+        Assert.True(outMs.Length > 0);
+    }
+
     // =========================================================================
     // Helper Methods
     // =========================================================================
