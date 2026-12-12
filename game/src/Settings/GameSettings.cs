@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Settings;
 
 namespace OpenCorneroids.Game.Settings;
@@ -153,7 +154,7 @@ public static class GameSettings
         if (!name.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase)) name += ".cfg";
         var folder = Path.GetFullPath(Folder);
         var path = Path.GetFullPath(Path.Combine(folder, name));
-        if (!path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        if (!PathComparisonRules.IsInsideDirectory(folder, path))
         {
             error = $"'{name}' is outside the config folder ({folder})";
             return false;

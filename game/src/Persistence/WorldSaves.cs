@@ -2,6 +2,7 @@ using System.Text;
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Discovery;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Persistence;
 
 namespace OpenCorneroids.Game.Persistence;
@@ -77,7 +78,7 @@ public static class WorldSaves
         {
             if (Directory.Exists(Folder))
             {
-                var known = readable.Select(w => w.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var known = readable.Select(w => Path.GetFullPath(w.FilePath)).ToHashSet(PathComparisonRules.OsComparer);
                 damaged.AddRange(Directory.EnumerateFiles(Folder)
                     .Where(f => Path.GetExtension(f).Equals(WorldStore.Extension, StringComparison.OrdinalIgnoreCase) ||
                                 Path.GetExtension(f).Equals(".wrl", StringComparison.OrdinalIgnoreCase))
@@ -115,7 +116,7 @@ public static class WorldSaves
     {
         var worlds = List();
         var path = Path.GetFullPath(PathFor(name));
-        var match = worlds.FirstOrDefault(w => w.Name == name && w.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase))
+        var match = worlds.FirstOrDefault(w => w.Name == name && PathComparisonRules.PathsEqual(Path.GetFullPath(w.FilePath), path))
                     ?? worlds.FirstOrDefault(w => w.Name == name)
                     ?? worlds.FirstOrDefault(w => w.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                     ?? worlds.FirstOrDefault(w => Path.GetFileNameWithoutExtension(w.FilePath).Equals(name, StringComparison.OrdinalIgnoreCase));
