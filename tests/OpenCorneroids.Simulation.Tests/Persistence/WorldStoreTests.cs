@@ -219,4 +219,33 @@ public sealed class WorldStoreTests : IDisposable
         Assert.Equal(42, loaded.Seed);
         Assert.Equal(10.0f, loaded.Player.Position.X, 0.001f);
     }
+
+    [Fact]
+    public void List_SkipsWrlWithExtremeOrMalformedTimestamp()
+    {
+        Directory.CreateDirectory(_root);
+        WorldStore.Save(_root, SmallWorld() with { Name = "Good" });
+
+        static void WriteWrlWithTimestampSql(string path, string timestampSqlLiteral)
+        {
+            using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=false"))
+            {
+                connection.Open();
+                using var cmd = connection.CreateCommand();
+                cmd.CommandText = $"""
+                    CREATE TABLE worldinfo (name VARCHAR(50), version FLOAT, seed INT, itemsetKey VARCHAR(50), timestamp LONG, token VARCHAR(20));
+                    INSERT INTO worldinfo VALUES ('Corrupt', 1.2, 1, 'Default', {timestampSqlLiteral}, 'tok');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        }
+
+        WriteWrlWithTimestampSql(Path.Combine(_root, "ExtremeTs.wrl"), long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        WriteWrlWithTimestampSql(Path.Combine(_root, "TextTs.wrl"), "'not-a-timestamp'");
+
+        var list = WorldStore.List(_root);
+        var entry = Assert.Single(list);
+        Assert.Equal("Good", entry.Name);
+    }
 }

@@ -136,7 +136,11 @@ public static class CorneroidsWrlReader
             connection.Open();
             return ReadSummaryFromConnection(connection, sqliteFilePath, defaultItemsetKey);
         }
-        catch (SqliteException ex)
+        catch (WorldSaveException)
+        {
+            throw;
+        }
+        catch (Exception ex)
         {
             SqliteConnection.ClearAllPools();
             throw new WorldSaveException($"Failed to read Corneroids database summary '{sqliteFilePath}': {ex.Message}", ex);
@@ -154,42 +158,49 @@ public static class CorneroidsWrlReader
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        if (!TableExists(connection, "worldinfo"))
-            throw new WorldSaveException("Invalid Corneroids world: missing 'worldinfo' table.");
-
-        string worldName = Path.GetFileNameWithoutExtension(sqliteFilePath);
-        string itemsetKey = defaultItemsetKey ?? "Default";
-        DateTimeOffset savedAt = DateTimeOffset.UnixEpoch;
-
-        using (var cmd = connection.CreateCommand())
+        try
         {
-            cmd.CommandText = "SELECT name, version, seed, itemsetKey, timestamp FROM worldinfo LIMIT 1;";
-            using var reader = cmd.ExecuteReader();
-            if (reader.Read())
+            if (!TableExists(connection, "worldinfo"))
+                throw new WorldSaveException("Invalid Corneroids world: missing 'worldinfo' table.");
+
+            string worldName = Path.GetFileNameWithoutExtension(sqliteFilePath);
+            string itemsetKey = defaultItemsetKey ?? "Default";
+            DateTimeOffset savedAt = DateTimeOffset.UnixEpoch;
+
+            using (var cmd = connection.CreateCommand())
             {
-                if (!reader.IsDBNull(0))
+                cmd.CommandText = "SELECT name, version, seed, itemsetKey, timestamp FROM worldinfo LIMIT 1;";
+                using var reader = cmd.ExecuteReader();
+                if (reader.Read())
                 {
-                    var rawName = reader.GetString(0);
-                    if (!string.IsNullOrWhiteSpace(rawName)) worldName = rawName;
-                }
+                    if (!reader.IsDBNull(0))
+                    {
+                        var rawName = reader.GetString(0);
+                        if (!string.IsNullOrWhiteSpace(rawName)) worldName = rawName;
+                    }
 
-                if (!reader.IsDBNull(3))
-                {
-                    string? rawKey = reader.GetString(3);
-                    if (!string.IsNullOrWhiteSpace(rawKey))
-                        itemsetKey = rawKey;
-                }
+                    if (!reader.IsDBNull(3))
+                    {
+                        string? rawKey = reader.GetString(3);
+                        if (!string.IsNullOrWhiteSpace(rawKey))
+                            itemsetKey = rawKey;
+                    }
 
-                if (!reader.IsDBNull(4))
-                {
-                    long ts = reader.GetInt64(4);
-                    savedAt = ts > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ts) : DateTimeOffset.UnixEpoch;
+                    savedAt = ReadTimestamp(reader, 4);
                 }
             }
-        }
 
-        var itemsetBinding = new ItemsetBinding(itemsetKey, itemsetKey, itemsetKey, "legacy-corneroids-2012");
-        return new WorldSummary(worldName, savedAt, itemsetBinding, Path.GetFullPath(sqliteFilePath)) { Creative = false };
+            var itemsetBinding = new ItemsetBinding(itemsetKey, itemsetKey, itemsetKey, "legacy-corneroids-2012");
+            return new WorldSummary(worldName, savedAt, itemsetBinding, Path.GetFullPath(sqliteFilePath)) { Creative = false };
+        }
+        catch (WorldSaveException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new WorldSaveException($"Failed to read Corneroids database summary '{sqliteFilePath}': {ex.Message}", ex);
+        }
     }
 
     /// <summary>
@@ -338,11 +349,7 @@ public static class CorneroidsWrlReader
                         itemsetKey = rawKey;
                 }
 
-                if (!reader.IsDBNull(4))
-                {
-                    long ts = reader.GetInt64(4);
-                    savedAt = ts > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ts) : DateTimeOffset.UnixEpoch;
-                }
+                savedAt = ReadTimestamp(reader, 4);
             }
         }
 
@@ -862,6 +869,22 @@ public static class CorneroidsWrlReader
 
     private static bool InGrid(Int3 p, int size) =>
         p.X >= 0 && p.Y >= 0 && p.Z >= 0 && p.X < size && p.Y < size && p.Z < size;
+
+    private static DateTimeOffset ReadTimestamp(SqliteDataReader reader, int ordinal)
+    {
+        if (reader.IsDBNull(ordinal))
+            return DateTimeOffset.UnixEpoch;
+
+        object raw = reader.GetValue(ordinal);
+        long ts = raw switch
+        {
+            long l => l,
+            int i => i,
+            string s when long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long parsed) => parsed,
+            _ => throw new WorldSaveException($"Invalid worldinfo timestamp value '{raw}'.")
+        };
+        return ts > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ts) : DateTimeOffset.UnixEpoch;
+    }
 
     private static bool TableExists(SqliteConnection conn, string tableName)
     {

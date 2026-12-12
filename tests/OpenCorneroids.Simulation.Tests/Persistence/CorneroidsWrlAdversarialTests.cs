@@ -876,6 +876,52 @@ public sealed class CorneroidsWrlAdversarialTests
     }
 
     [Fact]
+    public void ReadSummary_ExtremeTimestamp_ThrowsWorldSaveException()
+    {
+        // 1. Extreme long.MaxValue timestamp via ReadSummaryFromConnection
+        using (var fixture = new CorneroidsWrlFixtureBuilder())
+        {
+            fixture.WithWorldInfo(timestamp: long.MaxValue);
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadSummaryFromConnection(fixture.Connection, "extreme.wrl"));
+        }
+
+        // 2. Non-numeric TEXT timestamp stored in SQLite LONG column via ReadSummaryFromConnection
+        using (var fixture = new CorneroidsWrlFixtureBuilder())
+        {
+            using (var cmd = fixture.Connection.CreateCommand())
+            {
+                cmd.CommandText = "INSERT INTO worldinfo VALUES ('Corrupt', 1.2, 1, 'Default', 'not-a-timestamp', 'tok');";
+                cmd.ExecuteNonQuery();
+            }
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadSummaryFromConnection(fixture.Connection, "text_ts.wrl"));
+        }
+
+        // 3. Extreme timestamp via file-based ReadSummary(path)
+        string tempFile = Path.Combine(Path.GetTempPath(), $"extreme_ts_{Guid.NewGuid():N}.wrl");
+        try
+        {
+            using (var conn = new SqliteConnection($"Data Source={tempFile};Pooling=false"))
+            {
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"""
+                    CREATE TABLE worldinfo (name VARCHAR(50), version FLOAT, seed INT, itemsetKey VARCHAR(50), timestamp LONG, token VARCHAR(20));
+                    INSERT INTO worldinfo VALUES ('Extreme', 1.2, 1, 'Default', {long.MaxValue}, 'tok');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+            SqliteConnection.ClearAllPools();
+
+            Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadSummary(tempFile));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
     public void ReadFromConnection_NullConnection_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() => CorneroidsWrlReader.ReadFromConnection(null!));
