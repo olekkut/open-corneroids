@@ -79,8 +79,12 @@ dropped in next to them.
 - **Saves.** Worlds save their blocks, ships in flight, console bindings, your suit and inventory, and remember which
   itemset they need.
 - **The original's menus.** The grey main menu over a flight through the stars, "Choose world" and "Create new
-  world", and Options with the original's Gameplay, Graphics and Controls pages (key rebinding included), all saved to
+  world", and Options with Gameplay, Graphics, Controls (key rebinding included) and Sounds, all saved to
   `config.cfg`; in game, Esc opens the Game menu and F1 the welcome window.
+- **Procedural sound.** The original 2012 game had no audio, so all sound effects are procedurally synthesised in code
+  (weapons, ship cannons, impacts, drilling, building, crafting, pickups, thrusters, doors, creatures, damage,
+  low-health heartbeat and UI clicks) with 3D positional playback. Sound is on by default at 80% volume and configurable
+  in **Options → Sounds** or via `cl_sound` and `cl_volume*` console settings.
 - **Yours to tune.** The original game's rules are the default, and the console changes almost any of them, the way
   Source engine games do: `sv_ricochet 1`, `sv_ship_max_speed 40`, `sv_mine_time_max 0.4`, `cl_fov 90`. World rules
   are saved with each world, preferences in `config.cfg`; `preset original` puts everything back, `exec` runs your own
@@ -152,7 +156,7 @@ flowchart LR
 | Folder | What it holds |
 |---|---|
 | `src/OpenCorneroids.Content` | Finds packs, parses itemsets, resolves texture atlases, reads `.xnb` models and textures. No Godot. |
-| `src/OpenCorneroids.Simulation` | Game rules: inventory, crafting, mining, suit, ship physics and power, weapons, settings, console, save format. No Godot. |
+| `src/OpenCorneroids.Simulation` | Game rules: inventory, crafting, mining, suit, ship physics and power, weapons, procedural sound synthesis, settings, console, save format. No Godot. |
 | `game/` | The Godot project: voxel meshing, the player, ships, HUD and windows. |
 | `tests/` | Tests for both libraries, including checks against the bundled real data. |
 | `tools/` | A command-line dump of what the loader finds. |
@@ -173,7 +177,7 @@ flowchart LR
 - [x] Creatures: mineral parasites, swarm eggs and needles (scavengers optional)
 - [x] The original's menus and Options (Gameplay, Graphics, Controls with key rebinding), welcome window, Game menu
 - [x] Chests, thrown torches, beacons, camera blocks, the original's inventory and item clicks, faster drawing
-- [ ] Sound, next (the original has none; ours to add)
+- [x] Procedural sound: synthesised effects, 3D positional playback and Options → Sounds (the original has no audio)
 - [ ] Multiplayer
 
 ## Credits

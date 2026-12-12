@@ -68,7 +68,7 @@ Arguments after `--`:
 | `--frames=<n>` | Take the `--screenshot` at frame n (default 240), or with `--quit-after-save` run that many frames before saving and quitting (so held controls and flying ships are in the save). The screenshot run's frame rate is uncapped, so the moment n frames is depends on the machine: prefer `--seconds` |
 | `--seconds=<s>` | As `--frames`, but after s seconds of game time (the clock `--hold` counts in), the same moment on any machine. Wins over `--frames`. The log says the frame and time it fired at |
 | `--open=inventory` / `=crafting` / `=console` / `=power` / `=help` / `=debug` / `=welcome` / `=menu` / `=options` / `=container` | Open that window once the first world (new or loaded) is up. `crafting` shows the first crafting-table station; `container` opens the nearest chest beside the inventory, or an empty demo chest (the itemset's first chest size, else 5 × 4) when the world has none; `console` opens the "Control block" window of the first console; `power` opens the "Power network" popup of the first powered block; `help` opens the controls & mechanics window; `debug` opens the `` ` `` console; `welcome` the welcome window; `menu` the Game menu; `options` its Options |
-| `--menu=choose` / `=create` / `=options` / `=gameplay` / `=graphics` / `=controls` | With no world started: open that main-menu page at once, for screenshots |
+| `--menu=choose` / `=create` / `=options` / `=gameplay` / `=graphics` / `=controls` / `=sounds` | With no world started: open that main-menu page at once, for screenshots |
 | `--console=<cmd>[;<cmd>...]` | Run one or more console commands after the first world is up (e.g. `--console="sv_ricochet 1;sv_cheats 1;speed 3;tp 64 80 100"`) |
 | `--bind-console` / `=wide` / `=close` | Equip the first console's binding tool and frame either the whole ship (`wide`, default) or a close deck view within 3 m of a thruster (`close`); for screenshots |
 | `--bind-camera` | Bind the first camera block on a ship (or the world) to its first console (after `--place-on-ship=53`, before `--pilot=seat`) |
@@ -237,7 +237,8 @@ The menus are the original's: a grey **Open Corneroids** window over a flight th
 - **Singleplayer** opens **Choose world**: your worlds, the selected one's itemset, save date and mode, **Play!**,
   **Create new** and **Remove selected** (it asks first). Damaged saves are listed in red, so you can see the damage and
   remove the file. **Create new world** asks for a name and an itemset; ours adds the seed, texture packs and creative.
-- **Options** has the original's three pages, each setting a console setting (so `cl_fov 100` in the console and the
+- **Options** has the original's Gameplay, Graphics and Controls pages plus ours: **Sounds** (the original's Sounds
+  button did nothing), each wired to a console setting (so `cl_fov 100` or `cl_volume 0.5` in the console and the
   slider are the same thing), saved in `config.cfg`:
   - **Gameplay:** Draw target squares (the asteroid and ship markers), View bobbing, Fixed camera when aboard, Show
     hints, Gamma (applied when you press Back), plus ours: Flight assistant and Welcome window on load.
@@ -246,10 +247,15 @@ The menus are the original's: a grey **Open Corneroids** window over a flight th
   - **Controls:** Mouse sensitivity (0 to 3) and the key bindings: click a row and press a key (Esc cancels); a key
     used by another row moves to the new one. Number keys, Escape and the function keys can't be bound. Defaults puts
     every key back. The console's `bind` lists the bindings, and `bind <key> <action>` sets one.
+  - **Sounds (ours):** Sound on/off (`cl_sound`, on by default), Master volume (`cl_volume`, 0–100%, 80% by default),
+    Effects volume (`cl_volume_effects`), UI volume (`cl_volume_ui`), and Max voices (`cl_sound_voices`, 4–64, 32 by
+    default). Changes apply live and write `config.cfg` when you finish dragging a slider or close the window.
 - **In a world**, Esc opens the **Game menu**: Options, Save and exit, Back to game. The **welcome window** shows when a
   world loads (turn it off in Gameplay) and on F1.
 
-The original has no sound or music, and neither does this remake yet.
+The original 2012 game has no audio. Ours synthesises all sound effects procedurally in code (weapons, ship cannons,
+impacts, block breaks, drilling, placing, pickups, crafting, thrusters, doors, creatures, damage, low-health heartbeat
+and UI clicks) with 3D positional playback, enabled by default at 80% volume.
 
 ## Health, damage and death
 
@@ -334,10 +340,11 @@ Some of the things that can be changed:
   `sv_creature_damage_scale` (ours), `sv_scavengers` (ours, off).
 - **Preferences:** `cl_flight_assist` (`H`), `cl_fixed_camera` (`K`), `cl_fov`, `cl_sensitivity`, `cl_marker_min_blocks`,
   and the Options windows' `cl_draw_targets`, `cl_view_bobbing`, `cl_show_hints`, `cl_gamma`, `cl_fullscreen`,
-  `cl_resolution_width`, `cl_resolution_height`, `cl_vsync`, `cl_lighting`, `cl_ssao`, `cl_view_distance`, `cl_welcome`.
+  `cl_resolution_width`, `cl_resolution_height`, `cl_vsync`, `cl_lighting`, `cl_ssao`, `cl_view_distance`, `cl_welcome`,
+  `cl_sound`, `cl_volume`, `cl_volume_effects`, `cl_volume_ui`, `cl_sound_voices`.
 
-Settings for the inventory, item windows, chests, torches, beacons, cameras, ship contacts, hand weapons and drawing.
-"Ours" marks a setting the original doesn't have, or a value that departs from it:
+Settings for the inventory, item windows, chests, torches, beacons, cameras, ship contacts, hand weapons, drawing and
+sound. "Ours" marks a setting the original doesn't have, or a value that departs from it:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -380,6 +387,11 @@ Settings for the inventory, item windows, chests, torches, beacons, cameras, shi
 | `cl_torch_draw_distance` | 32 | How far away a thrown torch's sprite is drawn, m (its light shines at any distance) |
 | `cl_torch_light_limit` | 64 | Ours: only this many thrown torches nearest you cast light |
 | `cl_beacon_markers` | 1 | Beacon markers on screen. 0 = ours: hidden |
+| `cl_sound` | 1 | Ours: enable procedurally synthesised sound (0/1). The original has no audio |
+| `cl_volume` | 0.8 | Ours: master sound volume, 0 to 1 |
+| `cl_volume_effects` | 1 | Ours: world sound effects volume, 0 to 1 |
+| `cl_volume_ui` | 1 | Ours: UI sound volume, 0 to 1 |
+| `cl_sound_voices` | 32 | Ours: maximum simultaneous sound voices, 4 to 64 |
 
 A setting read only when the world loads, such as `sv_inventory_slots`, says so when it is changed or reset.
 
