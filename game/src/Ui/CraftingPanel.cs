@@ -1,6 +1,8 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Items;
 
 namespace OpenCorneroids.Game.Ui;
@@ -129,10 +131,12 @@ public partial class CraftingPanel : ClassicWindow
     void Craft(BlueprintDef blueprint, int times)
     {
         var name = Lookup(blueprint.Result.ItemId)?.Name ?? blueprint.Name;
-        _status.Text = Crafting.TryCraft(_inventory, _itemset, blueprint, times, Crafting.MainInventory)
+        bool crafted = Crafting.TryCraft(_inventory, _itemset, blueprint, times, Crafting.MainInventory);
+        if (crafted) SoundSystem.Current?.PlayLocal(SoundCue.Craft);
+        _status.Text = crafted
             ? $"Crafted {blueprint.Result.Quantity * times} {name}"
             : "Inventory is full!";
-        _status.AddThemeColorOverride("font_color", _status.Text.StartsWith("Crafted") ? Enough : Short);
+        _status.AddThemeColorOverride("font_color", crafted ? Enough : Short);
     }
 
     void Refresh()

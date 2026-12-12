@@ -2,6 +2,7 @@ using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Discovery;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Content;
 using OpenCorneroids.Game.Persistence;
 using OpenCorneroids.Game.Player;
@@ -41,6 +42,8 @@ public partial class Main : Node
         _timedPolicy = TimedRunPolicy.From(_args.Frames, _args.Seconds, _args.ScreenshotPath, _args.QuitAfterSave, _args.RecordDir);
         GameInput.Register();
         Settings.GameSettings.Load();
+        // Ours: procedural audio system lives on Main so UI clicks work in menus and world sounds pool across scenes.
+        AddChild(new SoundSystem { Name = "SoundSystem" });
         // Closing the window must save first; _Notification accepts the quit once that is done.
         GetTree().AutoAcceptQuit = false;
         // The UI is laid out for 1280x720 and scaled to the window (project.godot, stretch mode canvas_items), so a

@@ -1,7 +1,9 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
@@ -146,6 +148,9 @@ public abstract class PlayMode
     /// <summary>Health the player has to soak up a shot with: a shot loses at most this much on them.</summary>
     public virtual double HealthLeft => 0;
 
+    /// <summary>Maximum suit health for low-health audio cues.</summary>
+    public virtual double MaxHealth => 0;
+
     /// <summary>Takes <paramref name="damage"/> (before armor); returns the health actually lost.</summary>
     public virtual double TakeDamage(double damage) => 0;
 
@@ -225,9 +230,11 @@ public abstract class PlayMode
         }
         if (plan.TargetGrid is { } grid)
         {
-            if (plan.Shape is null)
-                return CanPlaceAt(eye, grid, plan.LocalOrigin) && pay() && grid.Set(plan.LocalOrigin, block, plan.Orientation);
-            return pay() && grid.AddObject(block, plan.LocalOrigin.ToInt3(), plan.Orientation) is not null;
+            bool placed = plan.Shape is null
+                ? CanPlaceAt(eye, grid, plan.LocalOrigin) && pay() && grid.Set(plan.LocalOrigin, block, plan.Orientation)
+                : pay() && grid.AddObject(block, plan.LocalOrigin.ToInt3(), plan.Orientation) is not null;
+            if (placed) SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, plan.WorldCenter);
+            return placed;
         }
         var (ship, createProblem) = Grids.CreateFloatingShip(block, plan.WorldCenter, plan.Orientation, pay);
         if (createProblem is not null)
@@ -235,6 +242,8 @@ public abstract class PlayMode
             Hud.Flash(createProblem, warning: true);
             return false;
         }
+        if (ship is not null)
+            SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, plan.WorldCenter);
         return ship is not null;
     }
 
@@ -270,7 +279,14 @@ public abstract class PlayMode
     {
         if (!GodotObject.IsInstanceValid(aim.Grid) || !Grids.Contains(aim.Grid)) return false;
         if (!Palette.IsObject(block))
-            return CanPlaceAt(eye, aim.Grid, aim.Before) && pay() && aim.Grid.Set(aim.Before, block, Orientation);
+        {
+            if (CanPlaceAt(eye, aim.Grid, aim.Before) && pay() && aim.Grid.Set(aim.Before, block, Orientation))
+            {
+                SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, aim.Grid.ToGlobal((Vector3)aim.Before + new Vector3(0.5f, 0.5f, 0.5f)));
+                return true;
+            }
+            return false;
+        }
 
         if (PlanObject(eye, aim) is not { } plan) return false;
         if (plan.Problem is { } problem)
@@ -278,7 +294,12 @@ public abstract class PlayMode
             Hud.Flash(problem, warning: true);
             return false;
         }
-        return pay() && plan.Grid.AddObject(plan.Block, plan.Origin, plan.Orientation) is not null;
+        if (pay() && plan.Grid.AddObject(plan.Block, plan.Origin, plan.Orientation) is { } added)
+        {
+            SoundSystem.Current?.PlayWorld(SoundCue.BlockPlace, plan.Grid.ToGlobal(added.ModelBox.GetCenter()));
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Why a grid block can't go into <paramref name="cell"/>, or null if it can; the checks of

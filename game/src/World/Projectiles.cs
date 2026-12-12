@@ -1,5 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Combat;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
@@ -179,18 +181,22 @@ public partial class Projectiles : Node3D
         if (!ship.Systems.IsBlockActive(new BlockTarget(ship, gun.Cell, gun.Obj))) return false;
         var key = (ship, gun.Obj, gun.Cell);
         if (!_gunTriggers.TryGetValue(key, out var trigger)) _gunTriggers[key] = trigger = new Trigger();
-        return ShotAttemptRules.TryGunShot(_shots.Count, MaxShots, trigger, now, gun.Data.ReloadMs, () =>
+        Vector3 muzzle = default;
+        bool fired = ShotAttemptRules.TryGunShot(_shots.Count, MaxShots, trigger, now, gun.Data.ReloadMs, () =>
         {
             var turn = gun.Obj?.Orientation ?? ship.TurnOf(gun.Cell);
             var local = turn.Apply(Num.Vector3.UnitY).ToGodot();
             var center = gun.Obj?.ModelBox.GetCenter() ?? (Vector3)gun.Cell + new Vector3(0.5f, 0.5f, 0.5f);
-            var muzzle = ship.ToGlobal(center + local * gun.Data.BarrelLength);
+            muzzle = ship.ToGlobal(center + local * gun.Data.BarrelLength);
             var barrelWorld = ship.GlobalBasis * local;
             var direction = aimForwardWorld is { } aim
                 ? ConsoleBinding.GunAimDirection(barrelWorld.ToNumerics(), aim.ToNumerics()).ToGodot()
                 : barrelWorld;
             return Fire(gun.Def, muzzle, direction, ship.PointVelocity(muzzle));
         });
+        if (fired)
+            SoundSystem.Current?.PlayWeaponShot(WeaponSoundProfile.FromProjectile(gun.Def, gun.Data.ReloadMs, isShipGun: true), muzzle);
+        return fired;
     }
 
     public override void _Process(double delta)
@@ -273,6 +279,7 @@ public partial class Projectiles : Node3D
                     : Creatures!.Absorb(creature, shot.Remaining, shot.FromPlayer);
                 shot.Remaining -= Math.Max(0, absorbed);
                 if (creature is null) Spark(start + direction * bodyAt, shot.Def);
+                else if (absorbed > 0) SoundSystem.Current?.PlayWorld(SoundCue.ProjectileImpact, start + direction * bodyAt);
                 if (shot.Remaining <= 0 || !passThrough) return false;
                 continue;
             }
@@ -301,6 +308,7 @@ public partial class Projectiles : Node3D
             shot.Position = impact + normal.Normalized() * 0.01f;
             shot.Velocity = bounced.ToGodot();
             shot.Bounces++;
+            SoundSystem.Current?.PlayWorld(SoundCue.ProjectileImpact, impact);
             return BlockOutcome.Bounced;
         }
 
@@ -325,6 +333,10 @@ public partial class Projectiles : Node3D
         {
             _grids.Break(target);
             BlockDestroyed?.Invoke(item.Name);
+        }
+        else
+        {
+            SoundSystem.Current?.PlayWorld(SoundCue.ProjectileImpact, impact);
         }
         return broken && shot.Remaining > 0 ? BlockOutcome.Through : BlockOutcome.Spent;
     }

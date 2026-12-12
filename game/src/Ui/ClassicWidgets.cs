@@ -1,4 +1,5 @@
 using Godot;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Simulation.GameRules;
 
 namespace OpenCorneroids.Game.Ui;
@@ -90,6 +91,7 @@ public partial class ClassicCheckBox : HBoxContainer
         check._box.GuiInput += e =>
         {
             if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
+            SoundSystem.PlayUiClick();
             check.Checked = !check.Checked;
             check.Toggled?.Invoke(check.Checked);
         };

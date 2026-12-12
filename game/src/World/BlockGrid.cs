@@ -1,6 +1,8 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Grids;
 using OpenCorneroids.Simulation.Items;
@@ -805,7 +807,10 @@ public abstract partial class BlockGrid : Node3D
     public void ToggleDoor(WorldObject obj)
     {
         if (obj.Door is null) return;
-        obj.DoorState = DoorMotion.Toggle(obj.DoorState);
+        var prev = obj.DoorState;
+        obj.DoorState = DoorMotion.Toggle(prev);
+        if (AudioCueRules.ShouldPlayDoorMoveOnToggle(prev))
+            SoundSystem.Current?.PlayWorld(SoundCue.DoorMove, ToGlobal(obj.ModelBox.GetCenter()));
     }
 
     /// <summary>
@@ -858,6 +863,8 @@ public abstract partial class BlockGrid : Node3D
             {
                 obj.DoorState = next;
                 PlaceNode(obj, next.Open);
+                if (AudioCueRules.ShouldPlayDoorMoveOnStep(state, next))
+                    SoundSystem.Current?.PlayWorld(SoundCue.DoorMove, ToGlobal(obj.ModelBox.GetCenter()));
                 continue;
             }
             // Computed once and handed to MoveModel, which would otherwise build the same set again.
@@ -868,12 +875,15 @@ public abstract partial class BlockGrid : Node3D
                 if (!next.Opening)
                 {
                     obj.DoorState = new DoorState(state.Open, true, 0);
+                    SoundSystem.Current?.PlayWorld(SoundCue.DoorMove, ToGlobal(obj.ModelBox.GetCenter()));
                     refusedClose(obj);
                 }
                 continue;
             }
             obj.DoorState = next;
             MoveModel(obj, next.Open, cells, span);
+            if (AudioCueRules.ShouldPlayDoorMoveOnStep(state, next))
+                SoundSystem.Current?.PlayWorld(SoundCue.DoorMove, ToGlobal(obj.ModelBox.GetCenter()));
         }
     }
 

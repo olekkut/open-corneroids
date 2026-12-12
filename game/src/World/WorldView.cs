@@ -1,11 +1,13 @@
 using Godot;
 using OpenCorneroids.Content;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Content;
 using OpenCorneroids.Game.Persistence;
 using OpenCorneroids.Game.Player;
 using OpenCorneroids.Game.Settings;
 using OpenCorneroids.Game.Ui;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Debugging;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Settings;
@@ -280,7 +282,11 @@ public partial class WorldView : Node3D, IDebugConsoleHost
             var drops = new FloatingItems { Name = "Drops" };
             AddChild(drops);
             drops.Setup(Inventory, itemset, Icons, () => camera.GlobalPosition, () => camera.IsDead);
-            drops.PickedUp += (name, count) => hud.Flash($"+{count} {name}");
+            drops.PickedUp += (name, count) =>
+            {
+                hud.Flash($"+{count} {name}");
+                SoundSystem.Current?.PlayLocal(SoundCue.ItemPickup);
+            };
             survival.Drops = drops;
             _drops = drops;
             windows.Toss = TossFromView;
@@ -342,6 +348,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
     {
         // The store outlives this world; leaving the handler would keep the whole view alive.
         _cvarSubscription.OnExitTree(() => Cvars.Changed -= OnSettingChanged);
+        SoundSystem.Current?.StopWorldSounds();
         Voxels?.Parts.Clear();
         base._ExitTree();
     }
@@ -417,6 +424,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         }
         using (PerfMonitor.Measure(PerfMonitor.Ships))
             _shipPhysics.Advance(delta, Grids, Player.PilotShip, Player.PilotControls((float)delta));
+        SoundSystem.Current?.SyncThrusters(Grids.Ships, Player.GlobalPosition);
         DoorTickRules.StepWorldDoors((float)delta, Player.IsDead, Player.PilotShip is not null, StepAllDoors);
     }
 
@@ -968,7 +976,11 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         var drops = new FloatingItems { Name = "Drops" };
         AddChild(drops);
         drops.Setup(Inventory, Itemset, Icons, () => Player.GlobalPosition, () => Player.IsDead);
-        drops.PickedUp += (name, count) => _hud.Flash($"+{count} {name}");
+        drops.PickedUp += (name, count) =>
+        {
+            _hud.Flash($"+{count} {name}");
+            SoundSystem.Current?.PlayLocal(SoundCue.ItemPickup);
+        };
         _drops = drops;
         _windows.Toss = TossFromView;
         return drops;

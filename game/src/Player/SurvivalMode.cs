@@ -1,7 +1,9 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Combat;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
@@ -85,6 +87,8 @@ public sealed class SurvivalMode : PlayMode
     public override bool Vulnerable => !_suit.IsDead && Cvars.Bool(Simulation.Settings.Cvars.PlayerDamage);
 
     public override double HealthLeft => _suit.Health;
+
+    public override double MaxHealth => _suit.MaxHealth;
 
     public override bool IsDead => _suit.IsDead;
 
@@ -229,7 +233,11 @@ public sealed class SurvivalMode : PlayMode
     {
         _suit.HealthRegenPerSecond = Cvars.Get(Simulation.Settings.Cvars.HealthRegen);
         _suit.Tick(delta);
-        if (_suit.IsDead) return;
+        if (_suit.IsDead)
+        {
+            StopDrilling();
+            return;
+        }
         // A weapon in hand: the primary button shoots instead of drilling.
         if (HeldItem is { } held && held.Get<WeaponComponent>() is { } weapon)
         {
@@ -260,9 +268,11 @@ public sealed class SurvivalMode : PlayMode
         Sparks(cell, bites, delta);
         if (!bites)
         {
+            SoundSystem.Current?.StopDrillLoop();
             Hud.ShowProgress(null);
             return;
         }
+        SoundSystem.Current?.UpdateDrillLoop(active: true, AimPoint);
 
         double seconds = Mining.SecondsToMine(power, block, Cvars.Get(Simulation.Settings.Cvars.MineTimeMax),
             Cvars.Get(Simulation.Settings.Cvars.MineTimeMin), Cvars.Get(Simulation.Settings.Cvars.MineTimePerPower));
@@ -300,7 +310,10 @@ public sealed class SurvivalMode : PlayMode
     {
         if ((_sinceSparks += delta) < 0.1 || Shots is null) return;
         _sinceSparks = 0;
-        Shots.Spark(AimPoint - View.Forward * 0.05f, bites ? new Color(0.75f, 0.75f, 0.75f) : new Color(1f, 0.9f, 0.1f));
+        var at = AimPoint - View.Forward * 0.05f;
+        Shots.Spark(at, bites ? new Color(0.75f, 0.75f, 0.75f) : new Color(1f, 0.9f, 0.1f));
+        if (!bites)
+            SoundSystem.Current?.PlayWorld(SoundCue.DrillTooWeak, at);
     }
 
     /// <summary>
@@ -318,6 +331,7 @@ public sealed class SurvivalMode : PlayMode
         var (eye, forward, velocity) = View;
         var aim = forward.ToNumerics();
         var direction = System.Numerics.Vector3.Zero;
+        var muzzle = eye;
         double powerCost = Weapons.ShotCost(held, Cvars.Bool(Simulation.Settings.Cvars.WeaponNegativePower));
         var outcome = ShotAttemptRules.TryHandShot(
             Shots.InFlight,
@@ -335,9 +349,9 @@ public sealed class SurvivalMode : PlayMode
                     : Weapons.Spread(aim, weapon.Spread, Random.Shared.NextDouble(), Random.Shared.NextDouble());
                 var up = ViewUp.Normalized();
                 var right = forward.Cross(up).Normalized();
-                var from = Weapons.ShotOrigin(eye.ToNumerics(), aim, right.ToNumerics(), up.ToNumerics(),
+                muzzle = Weapons.ShotOrigin(eye.ToNumerics(), aim, right.ToNumerics(), up.ToNumerics(),
                     Cvars.Float(Simulation.Settings.Cvars.ShotForwardOffset)).ToGodot();
-                return Shots.Fire(projectile, from, direction.ToGodot(), velocity, fromPlayer: true, speedScale: direction.Length());
+                return Shots.Fire(projectile, muzzle, direction.ToGodot(), velocity, fromPlayer: true, speedScale: direction.Length());
             });
         if (outcome == ShotAttemptOutcome.InsufficientPower)
         {
@@ -345,6 +359,7 @@ public sealed class SurvivalMode : PlayMode
             return;
         }
         if (outcome != ShotAttemptOutcome.Fired) return;
+        SoundSystem.Current?.PlayWeaponShot(WeaponSoundProfile.FromProjectile(projectile, weapon.ReloadMs, isShipGun: false), muzzle);
         if (Cvars.Bool(Simulation.Settings.Cvars.RecoilPush))
             Push?.Invoke(Weapons.Recoil(direction, weapon.Pushback, projectile,
                 Cvars.Float(Simulation.Settings.Cvars.RecoilScale)).ToGodot());
@@ -393,6 +408,7 @@ public sealed class SurvivalMode : PlayMode
     {
         _drillTarget = null;
         _drillTime = 0;
+        SoundSystem.Current?.StopDrillLoop();
         Hud.ShowProgress(null);
     }
 

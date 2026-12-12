@@ -3,7 +3,9 @@ using OpenCorneroids.Content;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Content.Vfs;
 using OpenCorneroids.Content.Xnb;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Player;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.Creatures;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
@@ -31,6 +33,7 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         public required Creature Creature;
         public required Node3D Node;
         public float Phase;
+        public bool WasHatching;
     }
 
     GridSet _grids = null!;
@@ -119,7 +122,9 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
         // The scavenger's bolt, as in the original: speed 20, damage 5, 3 s, 0.1 × 0.7 × 0.1, yellow-green.
         _bolt ??= new ProjectileDef(-1, new Rgb8(154, 205, 50), 5, 3000, 0, 20, new Num.Vector3(0.1f, 0.7f, 0.1f), null);
         var bolt = _bolt with { Damage = (int)Math.Round(5 * scale) };
-        _shots.Fire(bolt, from.ToGodot(), direction.ToGodot(), Vector3.Zero);
+        var origin = from.ToGodot();
+        if (_shots.Fire(bolt, origin, direction.ToGodot(), Vector3.Zero))
+            SoundSystem.Current?.PlayWorld(SoundCue.ScavengerBolt, origin);
     }
 
     public void Emit(CreatureEffect effect, Num.Vector3 world, Num.Vector3 velocity)
@@ -205,6 +210,11 @@ public partial class CreatureSystem : Node3D, ICreatureWorld
                 c.Remove();
             if (c is MineralParasite parasite) parasite.EatTime = cvars.Get(Rules.ParasiteEatTime);
             c.Update(dt, this);
+            if (c is SwarmEgg { Hatching: true } && !body.WasHatching)
+            {
+                body.WasHatching = true;
+                SoundSystem.Current?.PlayWorld(SoundCue.EggHatch, c.WorldPosition(this).ToGodot());
+            }
             if (!c.Removing && c.CollidesWithBlocks) PushOutOfBlocks(c);
             if (!c.Removing) TouchPlayer(c);
             if (c.Gone)

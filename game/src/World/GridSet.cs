@@ -1,5 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Shapes;
 using OpenCorneroids.Simulation.Ships;
@@ -96,8 +98,9 @@ public sealed partial class GridSet
     public void Break(BlockTarget target)
     {
         var contents = target.Grid.Containers.Remove(target.Object?.Origin ?? target.Cell.ToInt3());
-        var centre = contents.Count > 0 ? CentreOf(target) : Vector3.Zero;
+        var centre = CentreOf(target);
         target.Grid.Break(target);
+        SoundSystem.Current?.PlayWorld(SoundCue.BlockBreak, centre);
         if (contents.Count > 0) ContentsSpilled?.Invoke(centre, contents);
         if (target.Grid is ShipGrid ship && ship.IsEmpty) RemoveShip(ship);
     }

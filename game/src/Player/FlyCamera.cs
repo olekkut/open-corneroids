@@ -1,7 +1,9 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
+using OpenCorneroids.Game.Audio;
 using OpenCorneroids.Game.Ui;
 using OpenCorneroids.Game.World;
+using OpenCorneroids.Simulation.Audio;
 using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Items;
 using OpenCorneroids.Simulation.Shapes;
@@ -42,6 +44,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
 
     /// <summary>Seconds before a creature's touch can hurt again, as in the original (0.7 s after each).</summary>
     double _touchCooldown;
+    HeartbeatTimer _heartbeat;
     const double TouchCooldown = 0.7;
     const float TouchKnockback = 5, TouchJolt = 0.2f;
 
@@ -56,6 +59,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         if (_seat is null) GlobalPosition += away * push;
         if (damage <= 0 || _touchCooldown > 0 || !_mode.Vulnerable) return;
         _touchCooldown = TouchCooldown;
+        SoundSystem.Current?.PlayWorld(SoundCue.CreatureBite, source);
         TakeDamage(damage, source);
         if (_dead || _seat is not null) return;
         Motor.Velocity += away * TouchKnockback;
@@ -89,6 +93,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     {
         if (_dead || !(damage > 0) || !_mode.Vulnerable) return;
         _mode.TakeDamage(damage);
+        if (!_mode.IsDead) SoundSystem.Current?.PlayLocal(SoundCue.PlayerDamage);
         _hud.ShowDamage(ScreenAngle(source));
         if (_seat is not null && Rules.Bool(Simulation.Settings.Cvars.DamageSeatEject)) StandUp("Hit!", warning: true);
     }
@@ -149,6 +154,8 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         CloseBeaconDialog();
         _windows?.Close();
         _mode.OnDeath(_deathAt);
+        _heartbeat.Reset();
+        SoundSystem.Current?.PlayLocal(SoundCue.PlayerDeath);
         Motor.Velocity = Motor.Drift = Vector3.Zero;
         _dead = true;
         _hud.SetCenterPrompt("");
@@ -179,6 +186,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         TeleportTo(spot);
         if ((_deathAt - spot).LengthSquared() > 1e-4f) LookAt(_deathAt, Vector3.Up);
         _bob.ResetOnExternalTransform();
+        _heartbeat.Reset();
         _mode.OnRespawn();
         if (!_inputLocked) Input.MouseMode = Input.MouseModeEnum.Captured;
     }
@@ -1597,6 +1605,8 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         UndoBob();
         ShowFlashlight();
         if (UpdateDeath(delta)) return;
+        if (_heartbeat.Step(delta, alive: !_dead, vulnerable: _mode.Vulnerable, health: _mode.HealthLeft, maxHealth: _mode.MaxHealth))
+            SoundSystem.Current?.PlayLocal(SoundCue.Heartbeat);
 
         // The ship went away, its console was broken, or its power network fell below zero: the pilot is thrown out.
         if (_seat is { } seat)
