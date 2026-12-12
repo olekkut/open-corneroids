@@ -138,4 +138,27 @@ public class AtlasTests
             Assert.Contains(diagnostics, d => d.Code == Codes.TextureUnreadable);
         }
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-32)]
+    public void ZeroOrNegativeBlockSize_ReportsGridMismatchWithoutThrowing(int blockSize)
+    {
+        var registry = $"""
+            <blockTextureAtlases>
+              <atlas><name>Bad</name><key>badblocks</key><texture>Textures/Blocks/mini.png</texture><blockSize>{blockSize}</blockSize></atlas>
+            </blockTextureAtlases>
+            """;
+        var source = new MemorySource("game")
+            .Add(AtlasCatalog.BlockRegistryPath, registry)
+            .Add("Textures/Blocks/mini.png", TestPng.Atlas(4, 4, 8, (_, _) => 255));
+        var view = new LayeredSource([source]);
+        var diagnostics = new DiagnosticBag();
+        var catalog = AtlasCatalog.Build(view, diagnostics);
+
+        var grid = AtlasGrid.Load(catalog.BlockAtlases["badblocks"], view, diagnostics);
+
+        Assert.NotNull(grid);
+        Assert.Contains(diagnostics, d => d.Code == Codes.AtlasGridMismatch);
+    }
 }
