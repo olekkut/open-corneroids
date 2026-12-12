@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
+using OpenCorneroids.Content;
+using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Simulation.Persistence;
 using OpenCorneroids.Simulation.Persistence.Nbt;
 using OpenCorneroids.Simulation.Shapes;
@@ -630,6 +633,38 @@ public class WorldSaveFormatTests
             }
 
             Assert.Throws<WorldSaveException>(() => CorneroidsWrlReader.ReadFromConnection(wrlTooManyCells.Connection));
+        }
+    }
+
+    [Fact]
+    public void ErrorMessages_UseInvariantDecimalsUnderFrenchLocale()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+
+            var badOpenWorld = SmallWorld() with
+            {
+                Objects = [new PlacedObject(1, Int3.Zero, 0, Open: 1.5f)],
+            };
+            var ex = Assert.Throws<ArgumentException>(() => ToBytes(badOpenWorld));
+            Assert.Contains("1.5", ex.Message);
+            Assert.DoesNotContain("1,5", ex.Message);
+
+            var faces = new FaceSet(new CellRect(0, 0, 1, 1), new CellRect(0, 0, 1, 1), new CellRect(0, 0, 1, 1));
+            var shape = BlockShape.Build(new Vector3(1.5f, 1, 1), new Vector3(2.5f, 1, 1), new Vector3(0.5f, 0, 0), faces);
+            Assert.Contains(shape.Problems, p => p.Contains("1.5") && !p.Contains("1,5"));
+            Assert.Contains(shape.Problems, p => p.Contains("2.5") && !p.Contains("2,5"));
+
+            Assert.Contains("1.5", new NbtFloat("x", 1.5f).ToString());
+            Assert.DoesNotContain("1,5", new NbtFloat("x", 1.5f).ToString());
+            Assert.Contains("2.5", new NbtDouble("y", 2.5).ToString());
+            Assert.DoesNotContain("2,5", new NbtDouble("y", 2.5).ToString());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
         }
     }
 }

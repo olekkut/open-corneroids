@@ -1,3 +1,4 @@
+using System.Globalization;
 using OpenCorneroids.Content.Atlases;
 using OpenCorneroids.Content.Discovery;
 using OpenCorneroids.Content.Itemsets;
@@ -80,10 +81,10 @@ public sealed class ContentLibrary
         ArgumentNullException.ThrowIfNull(choice);
         problem = null;
         choice = choice.Trim();
-        if (int.TryParse(choice, out var index))
+        if (int.TryParse(choice, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index))
         {
             if (index >= 0 && index < Itemsets.Count) return Itemsets[index];
-            problem = $"There is no itemset #{index} (there are {Itemsets.Count}, from 0).";
+            problem = FormattableString.Invariant($"There is no itemset #{index} (there are {Itemsets.Count}, from 0).");
             return null;
         }
 

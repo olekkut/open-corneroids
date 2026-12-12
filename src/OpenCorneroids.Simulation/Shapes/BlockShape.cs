@@ -107,16 +107,16 @@ public sealed class BlockShape
         {
             if (!float.IsFinite(value) || value < 0.5f)
             {
-                problems.Add($"size {axis} {value} is not a positive number of cells; using 1");
+                problems.Add(FormattableString.Invariant($"size {axis} {value} is not a positive number of cells; using 1"));
                 return 1;
             }
             if (value > MaxEdge)
             {
-                problems.Add($"size {axis} {value} is over the {MaxEdge} cell limit; clamped");
+                problems.Add(FormattableString.Invariant($"size {axis} {value} is over the {MaxEdge} cell limit; clamped"));
                 return MaxEdge;
             }
             var rounded = (int)MathF.Round(value, MidpointRounding.AwayFromZero);
-            if (rounded != value) problems.Add($"size {axis} {value} is not a whole number of cells; rounded to {rounded}");
+            if (rounded != value) problems.Add(FormattableString.Invariant($"size {axis} {value} is not a whole number of cells; rounded to {rounded}"));
             return rounded;
         }
 
@@ -126,7 +126,7 @@ public sealed class BlockShape
         float Model(float value, int fallback, string axis)
         {
             if (float.IsFinite(value) && value > 0) return Math.Min(value, MaxEdge);
-            problems.Add($"model size {axis} {value} is not positive; using the bounds' {fallback}");
+            problems.Add(FormattableString.Invariant($"model size {axis} {value} is not positive; using the bounds' {fallback}"));
             return fallback;
         }
 
@@ -134,7 +134,7 @@ public sealed class BlockShape
         float Place(float value, string axis)
         {
             if (float.IsFinite(value)) return Math.Clamp(value, -MaxEdge, MaxEdge);
-            problems.Add($"model placement {axis} {value} is not finite; using 0");
+            problems.Add(FormattableString.Invariant($"model placement {axis} {value} is not finite; using 0"));
             return 0;
         }
 
@@ -142,13 +142,13 @@ public sealed class BlockShape
         // Real data needs this: DarthNox's small and powerful ion thrusters put a 3-cell model in 7-cell bounds with
         // placement −2.5, half a cell below the bounds (the 2×7×2 ion thruster's −2.5, copied over; −2 would fit).
         var fittedModel = Vector3.Min(model, cells.ToVector3());
-        if (fittedModel != model) problems.Add($"model size {model} is larger than the bounds {cells}; clamped");
+        if (fittedModel != model) problems.Add(FormattableString.Invariant($"model size {model} is larger than the bounds {cells}; clamped"));
         var bounds = cells.ToVector3();
         var center = bounds * 0.5f + placement;
         var half = fittedModel * 0.5f;
         var fittedCenter = Vector3.Clamp(center, half, bounds - half);
         if (Vector3.Distance(fittedCenter, center) > 1e-4f)
-            problems.Add($"model placement {placement} puts the model outside the bounds; moved by {fittedCenter - center}");
+            problems.Add(FormattableString.Invariant($"model placement {placement} puts the model outside the bounds; moved by {fittedCenter - center}"));
 
         return new BlockShape(cells, fittedModel, fittedCenter - bounds * 0.5f, faces, inactive, problems);
     }

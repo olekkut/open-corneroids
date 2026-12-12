@@ -437,7 +437,7 @@ public static class WorldSaveFormat
             var p = o.Origin;
             if (p.X < 0 || p.Y < 0 || p.Z < 0 || p.X >= size || p.Y >= size || p.Z >= size)
                 return $"{label} {i} has origin {p}, outside the {size}-cell {grid}";
-            if (!float.IsFinite(o.Open) || o.Open < 0 || o.Open > 1) return $"{label} {i} has open fraction {o.Open}, outside 0..1";
+            if (!float.IsFinite(o.Open) || o.Open < 0 || o.Open > 1) return FormattableString.Invariant($"{label} {i} has open fraction {o.Open}, outside 0..1");
         }
         return null;
     }

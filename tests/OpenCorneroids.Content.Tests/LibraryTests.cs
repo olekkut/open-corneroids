@@ -1,4 +1,6 @@
+using System.Globalization;
 using OpenCorneroids.Content.Discovery;
+using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Content.Tests.Support;
 
 namespace OpenCorneroids.Content.Tests;
@@ -191,5 +193,35 @@ public class LibraryTests
 
         Assert.Null(problem);
         Assert.Equal("Game", entry?.Pack.Id);
+    }
+
+    [Fact]
+    public void FindItemset_NegativeIndexUnderSwedishLocale_ReportsOutOfRangeIndex()
+    {
+        using var tree = BuildNamingRoot();
+        var library = ContentLibrary.Scan([tree.Root]);
+
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+            Assert.Null(library.FindItemset("-1", out var problem));
+            Assert.NotNull(problem);
+            Assert.Contains("There is no itemset #-1", problem);
+
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            var xml = MiniItemset.Xml().Replace("""<modelSize w="2" h="2" d="1" />""", """<modelSize w="1.5" h="2.5" d="1" />""");
+            var parseDiag = new DiagnosticBag();
+            var set = ItemsetParser.Parse(new MemorySource("test").Add(MiniItemset.Path, xml), MiniItemset.Path, parseDiag)!;
+            var valDiag = new DiagnosticBag();
+            ItemsetValidator.Validate(set, blockAtlas: null, spriteAtlas: null, valDiag);
+            var region = Assert.Single(valDiag, d => d.Code == Codes.RegionSizeDiffers);
+            Assert.Contains("1.5x2.5", region.Message);
+            Assert.DoesNotContain("1,5", region.Message);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }
