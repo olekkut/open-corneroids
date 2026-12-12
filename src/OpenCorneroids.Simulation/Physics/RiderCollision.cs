@@ -73,10 +73,6 @@ public static class RiderCollision
     /// 0.85 from its centre).</summary>
     const float Margin = 2f;
 
-    /// <summary>The six axis directions of a grid, in the order that wins ties: up first.</summary>
-    static readonly Vector3[] PushDirections =
-        [Vector3.UnitY, -Vector3.UnitY, Vector3.UnitX, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ];
-
     /// <summary>The body after one <see cref="Step"/>.</summary>
     /// <param name="Center">The body's centre, world space.</param>
     /// <param name="Velocity">Its velocity after the walls, relative to the ridden ship (or the world).</param>
@@ -106,7 +102,7 @@ public static class RiderCollision
 
         for (int i = 0; i < count; i++)
         {
-            var grid = Grid(i, world, ships);
+            var grid = GridShapeHelpers.Grid(i, world, ships);
             var approach = grid.PointVelocity(center) - frame;
             // A ship the body does not ride shoves it at its speed. The static world and the ridden ship only stop
             // the body going into them: its velocity is already relative to its frame, and the ship's speed is not
@@ -130,7 +126,7 @@ public static class RiderCollision
         var start = center;
         var before = velocity;
         var end = start + velocity * dt;
-        for (int i = 0; i < count; i++) end = MoveAgainst(Grid(i, world, ships), start, end, ref velocity);
+        for (int i = 0; i < count; i++) end = MoveAgainst(GridShapeHelpers.Grid(i, world, ships), start, end, ref velocity);
         end = Recheck(start, end, ref velocity, world, ships);
         return new Result(end, velocity, before - velocity, freed);
     }
@@ -163,7 +159,7 @@ public static class RiderCollision
         ArgumentNullException.ThrowIfNull(ships);
         for (int i = 0; i <= ships.Count; i++)
         {
-            var grid = Grid(i, world, ships);
+            var grid = GridShapeHelpers.Grid(i, world, ships);
             if (!ReferenceEquals(grid, except) && Overlaps(grid, center)) return true;
         }
         return false;
@@ -174,7 +170,7 @@ public static class RiderCollision
     public static bool Overlaps(IGridShape grid, Vector3 center)
     {
         ArgumentNullException.ThrowIfNull(grid);
-        return Near(grid, center, 0) && VoxelCollider.Overlaps(Vector3.Transform(center, grid.ToLocal), HalfExtents, grid.Solid);
+        return GridShapeHelpers.Near(grid, center, Margin, 0) && VoxelCollider.Overlaps(Vector3.Transform(center, grid.ToLocal), HalfExtents, grid.Solid);
     }
 
     /// <summary>
@@ -203,19 +199,19 @@ public static class RiderCollision
         {
             int leading = 0;
             float length = along.Length();
-            while (leading < 6 && length > 0 && Vector3.Dot(PushDirections[order[leading]], along) > 0.5f * length) leading++;
+            while (leading < 6 && length > 0 && Vector3.Dot(GridShapeHelpers.AxisDirections[order[leading]], along) > 0.5f * length) leading++;
             k = FindPush(grid, local, order[..leading], steps, world, ships, out spot);
         }
         if (k < 0) k = FindPush(grid, local, order, steps, world, ships, out spot);
         if (k < 0) return center;
 
-        var normal = Vector3.Normalize(Vector3.TransformNormal(PushDirections[k], grid.ToWorld));
+        var normal = Vector3.Normalize(Vector3.TransformNormal(GridShapeHelpers.AxisDirections[k], grid.ToWorld));
         float into = Vector3.Dot(velocity - reference, normal);
         if (into < 0) velocity -= normal * into;
         return spot;
     }
 
-    /// <summary>The first of <paramref name="directions"/> (indices into <see cref="PushDirections"/>), at the
+    /// <summary>The first of <paramref name="directions"/> (indices into <see cref="GridShapeHelpers.AxisDirections"/>), at the
     /// shortest distance up to <paramref name="steps"/> × <see cref="PushStep"/>, that moves the body at grid-local
     /// <paramref name="local"/> to a <paramref name="spot"/> free of every grid; -1 when there is none.</summary>
     static int FindPush(IGridShape grid, Vector3 local, ReadOnlySpan<int> directions, int steps,
@@ -227,7 +223,7 @@ public static class RiderCollision
             float distance = step * PushStep;
             foreach (int k in directions)
             {
-                var moved = local + PushDirections[k] * distance;
+                var moved = local + GridShapeHelpers.AxisDirections[k] * distance;
                 if (VoxelCollider.Overlaps(moved, HalfExtents, solid)) continue;
                 spot = Vector3.Transform(moved, grid.ToWorld);
                 if (Blocked(spot, world, ships, grid)) continue;
@@ -243,14 +239,14 @@ public static class RiderCollision
     static int PushSteps(float maxPush) =>
         float.IsFinite(maxPush) ? (int)MathF.Floor(Math.Clamp(maxPush, 0, 64) / PushStep + 1e-3f) : 0;
 
-    /// <summary>The indices of <see cref="PushDirections"/> sorted by how much they point along
+    /// <summary>The indices of <see cref="GridShapeHelpers.AxisDirections"/> sorted by how much they point along
     /// <paramref name="along"/>, most first; equal ones keep their order (a stable insertion sort).</summary>
     static void Order(Vector3 along, Span<int> order)
     {
         Span<float> dots = stackalloc float[6];
         for (int i = 0; i < 6; i++)
         {
-            float dot = Vector3.Dot(PushDirections[i], along);
+            float dot = Vector3.Dot(GridShapeHelpers.AxisDirections[i], along);
             dots[i] = float.IsFinite(dot) ? dot : 0;
             order[i] = i;
         }
@@ -270,14 +266,14 @@ public static class RiderCollision
     /// </summary>
     static Vector3 MoveAgainst(IGridShape grid, Vector3 start, Vector3 end, ref Vector3 velocity)
     {
-        if (!Near(grid, start, (end - start).Length())) return end;
+        if (!GridShapeHelpers.Near(grid, start, Margin, (end - start).Length())) return end;
         var localStart = Vector3.Transform(start, grid.ToLocal);
         var localDelta = Vector3.TransformNormal(end - start, grid.ToLocal);
         var result = VoxelCollider.Move(localStart, HalfExtents, localDelta, grid.Solid);
         if (!result.HitAny) return end;
-        if (result.HitX) Stop(grid, Vector3.UnitX, ref velocity);
-        if (result.HitY) Stop(grid, Vector3.UnitY, ref velocity);
-        if (result.HitZ) Stop(grid, Vector3.UnitZ, ref velocity);
+        if (result.HitX) GridShapeHelpers.Stop(grid, Vector3.UnitX, ref velocity);
+        if (result.HitY) GridShapeHelpers.Stop(grid, Vector3.UnitY, ref velocity);
+        if (result.HitZ) GridShapeHelpers.Stop(grid, Vector3.UnitZ, ref velocity);
         return Vector3.Transform(result.Position, grid.ToWorld);
     }
 
@@ -298,7 +294,7 @@ public static class RiderCollision
         var entered = new List<IGridShape>();
         for (int i = 0; i <= ships.Count; i++)
         {
-            var grid = Grid(i, world, ships);
+            var grid = GridShapeHelpers.Grid(i, world, ships);
             if (Overlaps(grid, start)) continue;
             wereFree.Add(grid);
             if (Overlaps(grid, end)) entered.Add(grid);
@@ -317,11 +313,11 @@ public static class RiderCollision
                 var unit = axis == 0 ? Vector3.UnitX : axis == 1 ? Vector3.UnitY : Vector3.UnitZ;
                 float part = Vector3.Dot(rest, unit);
                 if (part == 0 || !VoxelCollider.Overlaps(local + unit * part, HalfExtents, grid.Solid)) continue;
-                Stop(grid, unit, ref velocity);
+                GridShapeHelpers.Stop(grid, unit, ref velocity);
                 stopped = true;
             }
             // Only the move as a whole went in (a corner): stop along the shallowest way in.
-            if (!stopped && Shallowest(grid, end, rest) is { } shallowest) Stop(grid, shallowest, ref velocity);
+            if (!stopped && Shallowest(grid, end, rest) is { } shallowest) GridShapeHelpers.Stop(grid, shallowest, ref velocity);
         }
         return free;
     }
@@ -332,7 +328,7 @@ public static class RiderCollision
     {
         for (int i = 0; i <= ships.Count; i++)
         {
-            var grid = Grid(i, world, ships);
+            var grid = GridShapeHelpers.Grid(i, world, ships);
             if (Overlaps(grid, end) && !Overlaps(grid, start)) return true;
         }
         return false;
@@ -370,25 +366,4 @@ public static class RiderCollision
         }
         return best;
     }
-
-    /// <summary>Takes the motion along the grid's <paramref name="localAxis"/> out of the velocity.</summary>
-    static void Stop(IGridShape grid, Vector3 localAxis, ref Vector3 velocity)
-    {
-        var axis = Vector3.Normalize(Vector3.TransformNormal(localAxis, grid.ToWorld));
-        velocity -= axis * Vector3.Dot(velocity, axis);
-    }
-
-    /// <summary>Whether the body at <paramref name="point"/> may reach <paramref name="grid"/>'s blocks within
-    /// <paramref name="extra"/> more metres.</summary>
-    static bool Near(IGridShape grid, Vector3 point, float extra)
-    {
-        var (center, radius) = grid.Extent;
-        if (float.IsPositiveInfinity(radius)) return true;
-        float reach = radius + Margin + extra;
-        return Vector3.DistanceSquared(center, point) <= reach * reach;
-    }
-
-    /// <summary>Grid <paramref name="index"/>: the world first, then the ships in order.</summary>
-    static IGridShape Grid(int index, IGridShape world, IReadOnlyList<IGridShape> ships) =>
-        index == 0 ? world : ships[index - 1];
 }

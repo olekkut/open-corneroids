@@ -94,7 +94,7 @@ public static class ThrustAllocator
         if (throttles.Length < n) throw new ArgumentException("One throttle slot per thruster is needed.", nameof(throttles));
         throttles[..n].Clear();
         availability = float.IsFinite(availability) ? Math.Clamp(availability, 0, 1) : 0;
-        if (n == 0 || availability <= 0 || !Finite(comLocal) || !Finite(desiredForceLocal) || !Finite(desiredTorqueLocal)) return;
+        if (n == 0 || availability <= 0 || !VectorMath.IsFinite(comLocal) || !VectorMath.IsFinite(desiredForceLocal) || !VectorMath.IsFinite(desiredTorqueLocal)) return;
 
         workspace.Fit(n);
         Solve(thrusters, comLocal, desiredForceLocal, desiredTorqueLocal, availability, TorquePriority, throttles[..n], workspace);
@@ -136,10 +136,10 @@ public static class ThrustAllocator
         {
             var t = thrusters[i];
             float magnitude = float.IsFinite(t.MaxForce) ? Math.Max(0, t.MaxForce) * availability : 0;
-            var dir = Finite(t.LocalForceDirection) ? t.LocalForceDirection : Vector3.Zero;
+            var dir = VectorMath.IsFinite(t.LocalForceDirection) ? t.LocalForceDirection : Vector3.Zero;
             var force = dir * magnitude;
             var arm = t.LocalPosition - comLocal;
-            var torque = Finite(arm) ? Vector3.Cross(arm, force) : Vector3.Zero;
+            var torque = VectorMath.IsFinite(arm) ? Vector3.Cross(arm, force) : Vector3.Zero;
             var c = columns.Slice(6 * i, 6);
             c[0] = force.X; c[1] = force.Y; c[2] = force.Z;
             c[3] = torque.X * torqueWeight; c[4] = torque.Y * torqueWeight; c[5] = torque.Z * torqueWeight;
@@ -364,13 +364,13 @@ public static class ThrustAllocator
             if (throttle == 0) continue;
             float magnitude = float.IsFinite(t.MaxForce) ? Math.Max(0, t.MaxForce) : 0;
             var f = t.LocalForceDirection * (magnitude * throttle * availability);
-            if (!Finite(f)) continue;
+            if (!VectorMath.IsFinite(f)) continue;
             force += f;
             var arm = t.LocalPosition - comLocal;
-            if (Finite(arm))
+            if (VectorMath.IsFinite(arm))
             {
                 var cross = Vector3.Cross(arm, f);
-                if (Finite(cross)) torque += cross;
+                if (VectorMath.IsFinite(cross)) torque += cross;
             }
         }
         return (force, torque);
@@ -401,6 +401,4 @@ public static class ThrustAllocator
             PushFirst = new float[n];
         }
     }
-
-    static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }

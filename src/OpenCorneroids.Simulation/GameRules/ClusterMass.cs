@@ -47,7 +47,7 @@ public static class ClusterMass
         if (multiBlock is { } obj && obj.Block != Air)
         {
             float mass = SanitizeMass(massOfBlock(obj.Block));
-            var center = IsFinite(obj.Center) ? obj.Center : CellCenter(cell);
+            var center = VectorMath.IsFinite(obj.Center) ? obj.Center : CellCenter(cell);
             return new ClusterMassSample(obj.ObjectId, center, mass);
         }
 
@@ -90,7 +90,7 @@ public static class ClusterMass
             if (count)
             {
                 float mass = SanitizeMass(sample.Mass);
-                var c = IsFinite(sample.Center) ? sample.Center : CellCenter(current);
+                var c = VectorMath.IsFinite(sample.Center) ? sample.Center : CellCenter(current);
                 sx += (double)c.X * mass;
                 sy += (double)c.Y * mass;
                 sz += (double)c.Z * mass;
@@ -114,6 +114,4 @@ public static class ClusterMass
     public static Vector3 CellCenter(Int3 cell) => new(cell.X + 0.5f, cell.Y + 0.5f, cell.Z + 0.5f);
 
     static float SanitizeMass(float? mass) => mass is { } m && float.IsFinite(m) && m > 0f ? m : 1f;
-
-    static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }

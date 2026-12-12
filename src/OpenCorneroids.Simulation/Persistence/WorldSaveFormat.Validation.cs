@@ -1,4 +1,3 @@
-using System.Numerics;
 using OpenCorneroids.Simulation.Navigation;
 using OpenCorneroids.Simulation.Shapes;
 
@@ -16,7 +15,7 @@ public static partial class WorldSaveFormat
         if (s.Size < 1 || s.Size > MaxSize) return $"size {s.Size} is outside 1..{MaxSize}";
         if (PaletteProblem(s.Palette, "the palette", "palette entry") is { } palette) return palette;
         if (s.Player is null) return "the player state is missing";
-        if (!IsFinite(s.Player.Position) || !IsFinite(s.Player.Velocity) || !IsFinite(s.Player.Drift) || !float.IsFinite(s.Player.Pitch) || !float.IsFinite(s.Player.Yaw) || !float.IsFinite(s.Player.Roll))
+        if (!VectorMath.IsFinite(s.Player.Position) || !VectorMath.IsFinite(s.Player.Velocity) || !VectorMath.IsFinite(s.Player.Drift) || !float.IsFinite(s.Player.Pitch) || !float.IsFinite(s.Player.Yaw) || !float.IsFinite(s.Player.Roll))
             return "the player state has a non-finite number";
         if (s.Inventory is null) return "the inventory is missing";
         if (s.TexturePacks is null) return "the texture pack list is missing";
@@ -36,7 +35,7 @@ public static partial class WorldSaveFormat
         {
             var b = beacons[i];
             if (b is null) return $"beacon {i} is null";
-            if (!IsFinite(b.Position)) return $"beacon {i} has a non-finite position";
+            if (!VectorMath.IsFinite(b.Position)) return $"beacon {i} has a non-finite position";
             if (b.Message is null) return $"beacon {i} has no name";
             if (b.Message.Length > MaxBeaconMessage) return $"beacon {i} has a name of {b.Message.Length} characters, over the {MaxBeaconMessage} limit";
         }
@@ -60,7 +59,7 @@ public static partial class WorldSaveFormat
             if (t is null) return $"{where} has a null turned block";
             if (!Orientation.IsValidIndex(t.Orientation) || t.Orientation == 0)
                 return $"{where} has a turned block with orientation {t.Orientation}, outside 1..{Orientation.Count - 1}";
-            if (t.Cell.X < 0 || t.Cell.Y < 0 || t.Cell.Z < 0 || t.Cell.X >= size || t.Cell.Y >= size || t.Cell.Z >= size)
+            if (!WorldSnapshot.InGrid(t.Cell, size))
                 return $"{where} has a turned block at {t.Cell}, outside its {size}-cell grid";
         }
         return null;
@@ -80,8 +79,8 @@ public static partial class WorldSaveFormat
         foreach (var c in consoles)
         {
             if (c is null) return $"{where} has a null console";
-            if (!InGrid(c.Cell, size)) return $"{where} has a console at {c.Cell}, outside its {size}-cell grid";
-            if (c.Camera is { } cam && !InGrid(cam, size)) return $"{where} has a console camera at {cam}, outside its {size}-cell grid";
+            if (!WorldSnapshot.InGrid(c.Cell, size)) return $"{where} has a console at {c.Cell}, outside its {size}-cell grid";
+            if (c.Camera is { } cam && !WorldSnapshot.InGrid(cam, size)) return $"{where} has a console camera at {cam}, outside its {size}-cell grid";
             if (c.Groups is null) return $"{where} has a console with a null group list";
             foreach (var g in c.Groups)
             {
@@ -90,7 +89,7 @@ public static partial class WorldSaveFormat
                 if (g.Key is null) return $"{where} has a console group with a null key";
                 if (g.Targets is null) return $"{where} has a console group with a null target list";
                 foreach (var t in g.Targets)
-                    if (!InGrid(t, size)) return $"{where} has a console target at {t}, outside its {size}-cell grid";
+                    if (!WorldSnapshot.InGrid(t, size)) return $"{where} has a console target at {t}, outside its {size}-cell grid";
             }
         }
         return null;
@@ -113,7 +112,7 @@ public static partial class WorldSaveFormat
         foreach (var c in containers)
         {
             if (c is null) return $"{where} has a null chest";
-            if (!InGrid(c.Cell, size)) return $"{where} has a chest at {c.Cell}, outside its {size}-cell grid";
+            if (!WorldSnapshot.InGrid(c.Cell, size)) return $"{where} has a chest at {c.Cell}, outside its {size}-cell grid";
             if (!cells.Add(c.Cell)) return $"{where} has two chests at {c.Cell}";
             if (c.Slots is null) return $"{where} has a chest at {c.Cell} with no slot list";
             if (c.Slots.Count > MaxContainerSlots) return $"{where} has a chest at {c.Cell} with {c.Slots.Count} slots, over the {MaxContainerSlots} limit";
@@ -122,8 +121,6 @@ public static partial class WorldSaveFormat
         }
         return null;
     }
-
-    static bool InGrid(Int3 p, int size) => p.X >= 0 && p.Y >= 0 && p.Z >= 0 && p.X < size && p.Y < size && p.Z < size;
 
     /// <param name="what">"the palette" or "ship 3's palette", for the whole-palette messages.</param>
     /// <param name="entry">"palette entry" or "ship 3 palette entry", for the per-entry messages.</param>
@@ -155,7 +152,7 @@ public static partial class WorldSaveFormat
             if (o.BlockId < 0) return $"{label} {i} has the negative blockId {o.BlockId}";
             if (!Orientation.IsValidIndex(o.Orientation)) return $"{label} {i} has orientation {o.Orientation}, outside 0..{Orientation.Count - 1}";
             var p = o.Origin;
-            if (p.X < 0 || p.Y < 0 || p.Z < 0 || p.X >= size || p.Y >= size || p.Z >= size)
+            if (!WorldSnapshot.InGrid(p, size))
                 return $"{label} {i} has origin {p}, outside the {size}-cell {grid}";
             if (!float.IsFinite(o.Open) || o.Open < 0 || o.Open > 1) return FormattableString.Invariant($"{label} {i} has open fraction {o.Open}, outside 0..1");
         }
@@ -176,7 +173,7 @@ public static partial class WorldSaveFormat
         {
             var ship = s.Ships[i];
             if (ship is null) return $"ship {i} is null";
-            if (!IsFinite(ship.Position) || !IsFinite(ship.LinearVelocity) || !IsFinite(ship.AngularVelocity))
+            if (!VectorMath.IsFinite(ship.Position) || !VectorMath.IsFinite(ship.LinearVelocity) || !VectorMath.IsFinite(ship.AngularVelocity))
                 return $"ship {i} has a non-finite position or velocity";
             var q = ship.Rotation;
             if (!float.IsFinite(q.X) || !float.IsFinite(q.Y) || !float.IsFinite(q.Z) || !float.IsFinite(q.W) ||
@@ -202,6 +199,4 @@ public static partial class WorldSaveFormat
             if (cells[i] >= palette.Count) return $"cell {i} uses palette index {cells[i]}, but the palette has {palette.Count} entries";
         return null;
     }
-
-    static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }

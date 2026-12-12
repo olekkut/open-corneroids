@@ -72,7 +72,7 @@ public sealed class SphereHash
         _centers.Add(center);
         _radii.Add(radius);
         _seen.Add(0);
-        if (!(radius > 0) || !float.IsFinite(radius) || !IsFinite(center)) return index;
+        if (!(radius > 0) || !float.IsFinite(radius) || !VectorMath.IsFinite(center)) return index;
 
         var reach = new Vector3(radius + Margin + RelativeMargin * MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z))));
         var lo = CellOf(center - reach);
@@ -113,7 +113,7 @@ public sealed class SphereHash
             for (int i = 0; i < _seen.Count; i++) _seen[i] = 0;
         }
 
-        if (!IsFinite(from) || !IsFinite(to) || !Walk(from, to, hits))
+        if (!VectorMath.IsFinite(from) || !VectorMath.IsFinite(to) || !Walk(from, to, hits))
         {
             hits.Clear();
             for (int i = 0; i < _centers.Count; i++) Test(i, from, to, hits);
@@ -191,6 +191,4 @@ public sealed class SphereHash
 
     static float FirstBoundary(float origin, int cell, float d, float delta) =>
         d > 0 ? (cell + 1 - origin) * delta : d < 0 ? (origin - cell) * delta : float.PositiveInfinity;
-
-    static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }

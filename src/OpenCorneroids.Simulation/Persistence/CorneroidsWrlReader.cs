@@ -117,39 +117,12 @@ public static class CorneroidsWrlReader
     /// <summary>
     /// Reads summary metadata from a Corneroids 2012 .wrl SQLite world file without decompressing or parsing chunks.
     /// </summary>
-    public static WorldSummary ReadSummary(string sqliteFilePath, string? defaultItemsetKey = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sqliteFilePath);
-        if (!File.Exists(sqliteFilePath))
-            throw new FileNotFoundException($"Corneroids world database '{sqliteFilePath}' was not found.", sqliteFilePath);
-
-        var csb = new SqliteConnectionStringBuilder
-        {
-            DataSource = sqliteFilePath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Pooling = false,
-        };
-
-        try
-        {
-            using var connection = new SqliteConnection(csb.ToString());
-            connection.Open();
-            return ReadSummaryFromConnection(connection, sqliteFilePath, defaultItemsetKey);
-        }
-        catch (WorldSaveException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            SqliteConnection.ClearAllPools();
-            throw new WorldSaveException($"Failed to read Corneroids database summary '{sqliteFilePath}': {ex.Message}", ex);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-        }
-    }
+    public static WorldSummary ReadSummary(string sqliteFilePath, string? defaultItemsetKey = null) =>
+        WithReadOnlyConnection(
+            sqliteFilePath,
+            "read Corneroids database summary",
+            connection => ReadSummaryFromConnection(connection, sqliteFilePath, defaultItemsetKey),
+            wrapAllExceptions: true);
 
     /// <summary>
     /// Reads summary metadata via an open <see cref="SqliteConnection"/>. Leaves caller connection open.
@@ -208,21 +181,8 @@ public static class CorneroidsWrlReader
     /// </summary>
     public static void Verify(string sqliteFilePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sqliteFilePath);
-        if (!File.Exists(sqliteFilePath))
-            throw new FileNotFoundException($"Corneroids world database '{sqliteFilePath}' was not found.", sqliteFilePath);
-
-        var csb = new SqliteConnectionStringBuilder
+        WithReadOnlyConnection(sqliteFilePath, "verify Corneroids database", connection =>
         {
-            DataSource = sqliteFilePath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Pooling = false,
-        };
-
-        try
-        {
-            using var connection = new SqliteConnection(csb.ToString());
-            connection.Open();
             if (!TableExists(connection, "worldinfo"))
                 throw new WorldSaveException("Invalid Corneroids world: missing 'worldinfo' table.");
             if (!TableExists(connection, "players"))
@@ -237,22 +197,24 @@ public static class CorneroidsWrlReader
             var result = cmd.ExecuteScalar()?.ToString();
             if (result != "ok")
                 throw new WorldSaveException($"Corneroids database integrity check failed: {result}");
-        }
-        catch (SqliteException ex)
-        {
-            SqliteConnection.ClearAllPools();
-            throw new WorldSaveException($"Failed to verify Corneroids database '{sqliteFilePath}': {ex.Message}", ex);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-        }
+            return true;
+        });
     }
 
     /// <summary>
     /// Reads a Corneroids 2012 .wrl SQLite world file from disk into a <see cref="WorldSnapshot"/>.
     /// </summary>
-    public static WorldSnapshot Read(string sqliteFilePath, string? defaultItemsetKey = null)
+    public static WorldSnapshot Read(string sqliteFilePath, string? defaultItemsetKey = null) =>
+        WithReadOnlyConnection(
+            sqliteFilePath,
+            "read Corneroids database",
+            connection => ReadFromConnection(connection, defaultItemsetKey));
+
+    private static T WithReadOnlyConnection<T>(
+        string sqliteFilePath,
+        string failureContext,
+        Func<SqliteConnection, T> action,
+        bool wrapAllExceptions = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sqliteFilePath);
         if (!File.Exists(sqliteFilePath))
@@ -269,12 +231,19 @@ public static class CorneroidsWrlReader
         {
             using var connection = new SqliteConnection(csb.ToString());
             connection.Open();
-            return ReadFromConnection(connection, defaultItemsetKey);
+            return action(connection);
+        }
+        catch (WorldSaveException)
+        {
+            throw;
         }
         catch (SqliteException ex)
         {
-            SqliteConnection.ClearAllPools();
-            throw new WorldSaveException($"Failed to read Corneroids database '{sqliteFilePath}': {ex.Message}", ex);
+            throw new WorldSaveException($"Failed to {failureContext} '{sqliteFilePath}': {ex.Message}", ex);
+        }
+        catch (Exception ex) when (wrapAllExceptions)
+        {
+            throw new WorldSaveException($"Failed to {failureContext} '{sqliteFilePath}': {ex.Message}", ex);
         }
         finally
         {
@@ -568,7 +537,7 @@ public static class CorneroidsWrlReader
                 foreach (var (p, blockId, orientByte) in rawVoxels)
                 {
                     var cell = p - shift;
-                    if (!InGrid(cell, size)) continue;
+                    if (!WorldSnapshot.InGrid(cell, size)) continue;
 
                     if (!blockToPal.TryGetValue(blockId, out ushort palIdx))
                     {
@@ -656,7 +625,7 @@ public static class CorneroidsWrlReader
                 float cz = reader.GetFloat(4);
 
                 var consoleCell = new Int3((int)MathF.Round(cx) - shift.X, (int)MathF.Round(cy) - shift.Y, (int)MathF.Round(cz) - shift.Z);
-                if (InGrid(consoleCell, size))
+                if (WorldSnapshot.InGrid(consoleCell, size))
                 {
                     rawConsoles.Add((id, bindingId, consoleCell));
                 }
@@ -694,7 +663,7 @@ public static class CorneroidsWrlReader
                     float tz = reader.GetFloat(3);
 
                     var targetCell = new Int3((int)MathF.Round(tx) - shift.X, (int)MathF.Round(ty) - shift.Y, (int)MathF.Round(tz) - shift.Z);
-                    if (InGrid(targetCell, size) && !colorTargets[color].Contains(targetCell))
+                    if (WorldSnapshot.InGrid(targetCell, size) && !colorTargets[color].Contains(targetCell))
                     {
                         colorTargets[color].Add(targetCell);
                     }
@@ -736,7 +705,7 @@ public static class CorneroidsWrlReader
                     float camY = reader.GetFloat(1);
                     float camZ = reader.GetFloat(2);
                     var camCell = new Int3((int)MathF.Round(camX) - shift.X, (int)MathF.Round(camY) - shift.Y, (int)MathF.Round(camZ) - shift.Z);
-                    if (InGrid(camCell, size))
+                    if (WorldSnapshot.InGrid(camCell, size))
                     {
                         cameraCell = camCell;
                     }
@@ -846,7 +815,7 @@ public static class CorneroidsWrlReader
         16, 17, 18,    // Vanilla minerals (platinum ore, silver ore, uranium ore)
         32, 33,        // Vanilla minerals (titanium ore, cobalt ore)
         48, 49,        // Vanilla minerals (ice / icy rock, cobaltite rock)
-        65, 131, 154, 186 // Modded minerals in PasterLak (Zilium ore, Nitridium ore, etc.)
+        65, 131, 154, 186 // Common modded mineral block IDs
     ];
 
     private static bool IsShipEntity(
@@ -875,9 +844,6 @@ public static class CorneroidsWrlReader
 
         return false;
     }
-
-    private static bool InGrid(Int3 p, int size) =>
-        p.X >= 0 && p.Y >= 0 && p.Z >= 0 && p.X < size && p.Y < size && p.Z < size;
 
     private static DateTimeOffset ReadTimestamp(SqliteDataReader reader, int ordinal)
     {

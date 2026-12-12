@@ -123,7 +123,7 @@ public static class Torches
         if (torch.Get<TorchComponent>() is not { } burning) return null;
         var direction = forward.LengthSquared() > 0 ? Vector3.Normalize(forward) : Vector3.Zero;
         var velocity = direction * Finite(tuning.ThrowSpeed);
-        if (tuning.InheritVelocity && IsFinite(carrierVelocity)) velocity += carrierVelocity;
+        if (tuning.InheritVelocity && VectorMath.IsFinite(carrierVelocity)) velocity += carrierVelocity;
         double scale = double.IsFinite(tuning.LifetimeScale) ? Math.Max(0, tuning.LifetimeScale) : 1;
         var color = torch.Get<LightComponent>()?.Light.Color ?? default;
         return new ThrownTorch(torch.ItemId, eye, velocity, Math.Max(0, burning.BurningTimeMs) * scale, color);
@@ -196,6 +196,4 @@ public static class Torches
     public static int OverLimit(int count, int limit) => limit <= 0 ? 0 : Math.Max(0, count - limit);
 
     static float Finite(float value) => float.IsFinite(value) ? value : 0;
-
-    static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }

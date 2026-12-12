@@ -1,5 +1,4 @@
 using OpenCorneroids.Simulation.Persistence.Nbt;
-using OpenCorneroids.Simulation.Shapes;
 
 namespace OpenCorneroids.Simulation.Persistence;
 
@@ -84,9 +83,6 @@ public static partial class SpaceboxStructureBridge
         }
         return string.Empty;
     }
-
-    private static bool InGrid(Int3 p, int size) =>
-        p.X >= 0 && p.Y >= 0 && p.Z >= 0 && p.X < size && p.Y < size && p.Z < size;
 
     private static int GetIntFromTag(NbtTag tag)
     {

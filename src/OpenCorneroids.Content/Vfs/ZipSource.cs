@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
+using OpenCorneroids.Content.Discovery;
 
 namespace OpenCorneroids.Content.Vfs;
 
@@ -9,13 +10,6 @@ namespace OpenCorneroids.Content.Vfs;
 /// </summary>
 public sealed class ZipSource : IContentSource
 {
-    static readonly Dictionary<string, string> LooseTextureTargets = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["blockTextures.png"] = "Textures/Blocks/blockTextures.png",
-        ["lightTextureAtlas.png"] = "Textures/Blocks/lightTextureAtlas.png",
-        ["spriteImages.png"] = "Textures/Sprites/spriteImages.png",
-    };
-
     readonly string _archivePath;
     readonly Dictionary<string, string> _entries = new(ContentPath.Comparer);
 
@@ -49,7 +43,7 @@ public sealed class ZipSource : IContentSource
 
                 var fileName = Path.GetFileName(rel);
                 if (rel.Equals(fileName, StringComparison.OrdinalIgnoreCase) &&
-                    LooseTextureTargets.TryGetValue(fileName, out var target))
+                    PackScanner.LooseTextureTargets.TryGetValue(fileName, out var target))
                 {
                     entries.Add(new(target, entry.FullName));
                 }

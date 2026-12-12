@@ -218,7 +218,7 @@ public static partial class SpaceboxStructureBridge
                 GetIntFromTag(cellTag[0]),
                 GetIntFromTag(cellTag[1]),
                 GetIntFromTag(cellTag[2]));
-            if (!InGrid(consoleCell, size)) continue;
+            if (!WorldSnapshot.InGrid(consoleCell, size)) continue;
 
             Int3? cameraCell = null;
             if (cTag.Contains("Camera"))
@@ -230,7 +230,7 @@ public static partial class SpaceboxStructureBridge
                         GetIntFromTag(camTag[0]),
                         GetIntFromTag(camTag[1]),
                         GetIntFromTag(camTag[2]));
-                    if (InGrid(cam, size)) cameraCell = cam;
+                    if (WorldSnapshot.InGrid(cam, size)) cameraCell = cam;
                 }
             }
 
@@ -260,12 +260,12 @@ public static partial class SpaceboxStructureBridge
                                             GetIntFromTag(tList[0]),
                                             GetIntFromTag(tList[1]),
                                             GetIntFromTag(tList[2]));
-                                        if (InGrid(t, size)) targets.Add(t);
+                                        if (WorldSnapshot.InGrid(t, size)) targets.Add(t);
                                     }
                                     else if (tItem is NbtIntArray tArr && tArr.Value.Length == 3)
                                     {
                                         var t = new Int3(tArr.Value[0], tArr.Value[1], tArr.Value[2]);
-                                        if (InGrid(t, size)) targets.Add(t);
+                                        if (WorldSnapshot.InGrid(t, size)) targets.Add(t);
                                     }
                                 }
                             }

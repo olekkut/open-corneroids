@@ -65,7 +65,7 @@ public static class Beacons
     public static int Pick(IReadOnlyList<Beacon> beacons, Vector3 from, float reach = Reach)
     {
         ArgumentNullException.ThrowIfNull(beacons);
-        if (!(reach >= 0) || !float.IsFinite(reach) || !IsFinite(from)) return -1;
+        if (!(reach >= 0) || !float.IsFinite(reach) || !VectorMath.IsFinite(from)) return -1;
         int best = -1;
         float bestSquared = reach * reach;
         for (int i = 0; i < beacons.Count; i++)
@@ -97,11 +97,9 @@ public static class Beacons
         int dropped = 0;
         foreach (var beacon in saved)
         {
-            if (Clean(beacon.Message, nameMax) is { } name && IsFinite(beacon.Position)) into.Add(beacon with { Message = name });
+            if (Clean(beacon.Message, nameMax) is { } name && VectorMath.IsFinite(beacon.Position)) into.Add(beacon with { Message = name });
             else dropped++;
         }
         return dropped;
     }
-
-    static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }
