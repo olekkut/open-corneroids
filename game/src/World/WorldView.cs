@@ -208,7 +208,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         // them, and switching back to survival finds them.
         if (saved is not null) RestorePlayerItems(saved);
         PlayMode mode;
-        var windows = new GameWindows { Name = "Windows" };
+        var windows = new GameWindows { Name = "Windows", ShouldCaptureOnClose = ShouldCaptureMouse };
         AddChild(windows);
         _windows = windows;
         if (creative)

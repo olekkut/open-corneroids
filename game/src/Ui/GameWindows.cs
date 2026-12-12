@@ -69,6 +69,9 @@ public partial class GameWindows : CanvasLayer
     /// </summary>
     public Action<ItemStack, float>? Toss { get; set; }
 
+    /// <summary>Whether closing a window should recapture the mouse (false while menus, console, death, or locks are active).</summary>
+    public Func<bool>? ShouldCaptureOnClose { get; set; }
+
     /// <summary>True while the overlaid <c>"Press any key"</c> prompt is waiting for a key for a colour group.</summary>
     public bool IsListeningForKey => IsOpen && _consolePanel.Visible && _waitingGroup >= 0;
 
@@ -516,7 +519,8 @@ public partial class GameWindows : CanvasLayer
         HideAllPanels();
         _root.Visible = false;
         OpenStation = null;
-        Input.MouseMode = Input.MouseModeEnum.Captured;
+        if (ShouldCaptureOnClose is null || ShouldCaptureOnClose())
+            Input.MouseMode = Input.MouseModeEnum.Captured;
     }
 
     void Reveal()

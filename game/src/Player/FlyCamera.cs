@@ -560,7 +560,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
                 GetViewport().SetInputAsHandled();
                 return;
             }
-            if (fnKey.IsAction(GameInput.Help) && !WindowOpen)
+            if (fnKey.IsAction(GameInput.Help) && MouseCapturePolicy.CanOpenHelp(_dead, WindowOpen))
             {
                 StopActions();
                 HelpRequested?.Invoke();

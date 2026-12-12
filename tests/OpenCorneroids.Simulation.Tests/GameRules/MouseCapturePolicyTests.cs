@@ -36,4 +36,14 @@ public sealed class MouseCapturePolicyTests
         Assert.False(MouseCapturePolicy.ShouldCaptureMouse(
             windowsOpen, menusOpen, consoleOpen, beaconDialogOpen, isDead, inputLocked));
     }
+
+    [Theory]
+    [InlineData(true, false, false)]    // Dead: F1 refused so death dialog cannot be trapped behind Help -> Start!
+    [InlineData(true, true, false)]     // Dead + window open: refused
+    [InlineData(false, true, false)]    // Alive + window open: refused
+    [InlineData(false, false, true)]    // Alive + no window open: allowed
+    public void CanOpenHelp_BlocksWhenDeadOrWindowOpen(bool isDead, bool windowOpen, bool expected)
+    {
+        Assert.Equal(expected, MouseCapturePolicy.CanOpenHelp(isDead, windowOpen));
+    }
 }

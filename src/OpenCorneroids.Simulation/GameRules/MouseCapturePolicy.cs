@@ -15,4 +15,7 @@ public static class MouseCapturePolicy
         bool isDead,
         bool inputLocked) =>
         !windowsOpen && !menusOpen && !consoleOpen && !beaconDialogOpen && !isDead && !inputLocked;
+
+    /// <summary>True when pressing F1 may open the welcome/help overlay (never while dead or over another window).</summary>
+    public static bool CanOpenHelp(bool isDead, bool windowOpen) => !isDead && !windowOpen;
 }
