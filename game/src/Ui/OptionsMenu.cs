@@ -8,9 +8,9 @@ using Rules = OpenCorneroids.Simulation.Settings.Cvars;
 namespace OpenCorneroids.Game.Ui;
 
 /// <summary>
-/// The Options windows, as in the original: Gameplay, Graphics and Controls (its Network and Sounds buttons did nothing
-/// and the original has no sound, so they are left out). Every control reads and writes a console setting, so the
-/// console and the windows always agree; preferences are saved to config.cfg as they change.
+/// The Options windows, as in the original: Gameplay, Graphics and Controls, plus Ours: Sounds (the original had no
+/// audio and its Network and Sounds buttons did nothing; Network is still left out). Every control reads and writes a
+/// console setting, so the console and the windows always agree; preferences are saved to config.cfg as they change.
 /// </summary>
 public static partial class OptionsMenu
 {
@@ -19,18 +19,20 @@ public static partial class OptionsMenu
     /// <summary>Opens "Options" over <paramref name="parent"/> (the main menu or the in-game pause menu).</summary>
     public static MenuOverlay Open(Node parent)
     {
-        var options = MenuOverlay.Create("Options", new Vector2(300, 220));
+        var options = MenuOverlay.Create("Options", new Vector2(300, 260));
         options.Body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
         options.AddButton("Gameplay", () => Gameplay(parent));
         options.AddButton("Graphics", () => Graphics(parent));
         options.AddButton("Controls", () => Controls(parent));
+        // Ours: the original's Options window had an inert Sounds button and no audio.
+        options.AddButton("Sounds", () => Sounds(parent));
         options.Body.AddChild(new Control { CustomMinimumSize = new Vector2(0, 10) });
         options.AddButton("Back", options.Close);
         parent.AddChild(options);
         return options;
     }
 
-    /// <summary>Opens one page directly ("gameplay", "graphics" or "controls").</summary>
+    /// <summary>Opens one page directly ("gameplay", "graphics", "controls" or "sounds").</summary>
     public static void OpenPage(Node parent, string page)
     {
         switch (page)
@@ -38,6 +40,7 @@ public static partial class OptionsMenu
             case "gameplay": Gameplay(parent); break;
             case "graphics": Graphics(parent); break;
             case "controls": Controls(parent); break;
+            case "sounds": Sounds(parent); break;
         }
     }
 
@@ -235,6 +238,70 @@ public static partial class OptionsMenu
         buttons.AddChild(defaults);
         buttons.AddChild(back);
         page.Body.AddChild(buttons);
+        parent.AddChild(page);
+    }
+
+    // ---- Sounds (Ours: the original has no audio and its Sounds button did nothing) ----
+
+    static void Sounds(Node parent)
+    {
+        var page = MenuOverlay.Create("Sounds", new Vector2(600, 340));
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 30);
+        grid.AddThemeConstantOverride("v_separation", 14);
+        page.Body.AddChild(grid);
+
+        var flush = new DeferredConfigFlush();
+        void FlushSounds() => flush.Flush(GameSettings.FlushUserConfig);
+
+        var sound = ClassicCheckBox.Create("", Cvars.Bool(Rules.Sound));
+        sound.Toggled += on =>
+        {
+            bool changed = Cvars.Bool(Rules.Sound) != on;
+            GameSettings.UpdateWithoutSaving(() => Cvars.Set(Rules.Sound, on));
+            flush.RecordLiveUpdate(changed);
+            FlushSounds();
+        };
+        Row(grid, "Sound:", sound);
+
+        void VolumeSlider(string label, Cvar cvar)
+        {
+            var slider = ClassicSlider.Create(cvar.Min, cvar.Max, 0.01, Cvars.Get(cvar), 200,
+                v => FormattableString.Invariant($"{Math.Round(v * 100, MidpointRounding.AwayFromZero):0}%"));
+            slider.ValueChanged += v =>
+            {
+                double rounded = Math.Clamp(Math.Round(v, 2, MidpointRounding.AwayFromZero), cvar.Min, cvar.Max);
+                if (Math.Abs(Cvars.Get(cvar) - rounded) <= 1e-9) return;
+                GameSettings.UpdateWithoutSaving(() => Cvars.Set(cvar, rounded));
+                flush.RecordLiveUpdate(valueChanged: true);
+            };
+            slider.ValueCommitted += FlushSounds;
+            Row(grid, label, slider);
+        }
+
+        VolumeSlider("Master volume:", Rules.Volume);
+        VolumeSlider("Effects volume:", Rules.VolumeEffects);
+        VolumeSlider("UI volume:", Rules.VolumeUi);
+
+        var voices = ClassicSlider.Create(Rules.SoundVoices.Min, Rules.SoundVoices.Max, 1, Cvars.Int(Rules.SoundVoices), 200,
+            v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture));
+        voices.ValueChanged += v =>
+        {
+            int rounded = Math.Clamp((int)Math.Round(v), (int)Rules.SoundVoices.Min, (int)Rules.SoundVoices.Max);
+            if (Cvars.Int(Rules.SoundVoices) == rounded) return;
+            GameSettings.UpdateWithoutSaving(() => Cvars.Set(Rules.SoundVoices, rounded));
+            flush.RecordLiveUpdate(valueChanged: true);
+        };
+        voices.ValueCommitted += FlushSounds;
+        Row(grid, "Max voices:", voices);
+
+        page.Closed += FlushSounds;
+
+        var back = ClassicUi.Button("Back", new Vector2(160, 25), 16);
+        back.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        back.Pressed += page.Close;
+        page.Body.AddChild(new Control { SizeFlagsVertical = Control.SizeFlags.ExpandFill });
+        page.Body.AddChild(back);
         parent.AddChild(page);
     }
 

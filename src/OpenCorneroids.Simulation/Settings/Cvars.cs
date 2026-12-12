@@ -348,6 +348,23 @@ public static class Cvars
     public static readonly Cvar BeaconMarkers = new("cl_beacon_markers", CvarKind.Bool, 1, U,
         "Beacon markers (orange, with distance and name), drawn whether or not target squares are on, as in the original. 0 = ours: hidden.");
 
+    // ---- sound (Ours: the original has no audio) ----
+
+    public static readonly Cvar Sound = new("cl_sound", CvarKind.Bool, 1, U,
+        "Ours: enable procedurally synthesised sound (Sounds: Sound). The original has no audio.");
+
+    public static readonly Cvar Volume = new("cl_volume", CvarKind.Float, 0.8, U,
+        "Ours: master sound volume, 0 to 1 (Sounds: Master volume).", 0, 1);
+
+    public static readonly Cvar VolumeEffects = new("cl_volume_effects", CvarKind.Float, 1, U,
+        "Ours: world sound effects volume, 0 to 1 (Sounds: Effects volume).", 0, 1);
+
+    public static readonly Cvar VolumeUi = new("cl_volume_ui", CvarKind.Float, 1, U,
+        "Ours: UI sound volume, 0 to 1 (Sounds: UI volume).", 0, 1);
+
+    public static readonly Cvar SoundVoices = new("cl_sound_voices", CvarKind.Int, 32, U,
+        "Ours: maximum simultaneous sound voices (Sounds: Max voices).", 4, 64);
+
     /// <summary>Every setting, in the order <c>cvarlist</c> shows them.</summary>
     public static readonly IReadOnlyList<Cvar> All =
     [
@@ -370,5 +387,6 @@ public static class Cvars
         DrawTargets, ViewBobbing, ShowHints, ItemTossOnWindow, ItemClickNeedsRelease, Gamma,
         Fullscreen, ResolutionWidth, ResolutionHeight, VSync, Lighting, Ssao, ViewDistance, Welcome, RemeshPerFrame, BatchObjects,
         TorchDrawDistance, TorchLightLimit, BeaconMarkers,
+        Sound, Volume, VolumeEffects, VolumeUi, SoundVoices,
     ];
 }
