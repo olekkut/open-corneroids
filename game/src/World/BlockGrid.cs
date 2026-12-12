@@ -1,6 +1,7 @@
 using Godot;
 using OpenCorneroids.Content.Itemsets;
 using OpenCorneroids.Game.Content;
+using OpenCorneroids.Simulation.GameRules;
 using OpenCorneroids.Simulation.Grids;
 using OpenCorneroids.Simulation.Items;
 using OpenCorneroids.Simulation.Persistence;
@@ -239,9 +240,8 @@ public abstract partial class BlockGrid : Node3D
         return dx * dx + dy * dy + dz * dz;
     }
 
-    protected static readonly Vector3I[] Steps = [Vector3I.Right, Vector3I.Left, Vector3I.Up, Vector3I.Down, Vector3I.Back, Vector3I.Forward];
-
     int _clusterRevision = -1;
+    int _clusterModelRevision = -1;
     readonly Dictionary<Vector3I, Vector3> _clusterCenterCache = new();
 
     /// <summary>
@@ -250,10 +250,11 @@ public abstract partial class BlockGrid : Node3D
     /// </summary>
     public Vector3 ClusterCenterOfMass(Vector3I cell)
     {
-        if (Revision != _clusterRevision)
+        if (Revision != _clusterRevision || ModelRevision != _clusterModelRevision)
         {
             _clusterCenterCache.Clear();
             _clusterRevision = Revision;
+            _clusterModelRevision = ModelRevision;
         }
 
         if (_clusterCenterCache.TryGetValue(cell, out var cached))
@@ -262,38 +263,24 @@ public abstract partial class BlockGrid : Node3D
         if (!InGrid(cell) || !IsSolid(cell))
             return ToGlobal((Vector3)cell + new Vector3(0.5f, 0.5f, 0.5f));
 
-        var visited = new List<Vector3I>();
-        var queue = new Queue<Vector3I>();
-        var seen = new HashSet<Vector3I>();
-
-        queue.Enqueue(cell);
-        seen.Add(cell);
-
-        var sum = Vector3.Zero;
-        double totalMass = 0;
-
-        while (queue.TryDequeue(out var current))
-        {
-            visited.Add(current);
-            ushort block = Get(current);
-            float mass = Palette.Item(block).Block?.Mass ?? 1f;
-            if (mass <= 0f) mass = 1f;
-            sum += ((Vector3)current + new Vector3(0.5f, 0.5f, 0.5f)) * mass;
-            totalMass += mass;
-
-            foreach (var step in Steps)
+        var result = ClusterMass.Compute(
+            cell.ToInt3(),
+            p => InGrid(p.ToGodot()),
+            p => IsSolid(p.ToGodot()),
+            p =>
             {
-                var next = current + step;
-                if (InGrid(next) && IsSolid(next) && seen.Add(next))
-                    queue.Enqueue(next);
-            }
-        }
+                var gp = p.ToGodot();
+                ushort block = Get(gp);
+                (int ObjectId, System.Numerics.Vector3 Center, ushort Block)? multi = null;
+                if (block == BlockPalette.Air && ObjectAt(gp) is { } obj)
+                    multi = (obj.Id, obj.Shape.ModelBox(obj.Origin, obj.Orientation).Center, obj.Block);
+                return ClusterMass.SampleCell(p, block, multi, b => Palette.Item(b).Block?.Mass);
+            });
 
-        var center = totalMass > 0 ? (sum / (float)totalMass) : ((Vector3)cell + new Vector3(0.5f, 0.5f, 0.5f));
-        var worldCenter = ToGlobal(center);
+        var worldCenter = ToGlobal(result.Center.ToGodot());
 
-        foreach (var v in visited)
-            _clusterCenterCache[v] = worldCenter;
+        foreach (var v in result.Visited)
+            _clusterCenterCache[v.ToGodot()] = worldCenter;
 
         return worldCenter;
     }
