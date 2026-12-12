@@ -179,6 +179,36 @@ public class CreatureTests
     }
 
     [Fact]
+    public void Scavenger_WandersAtOneUnitPerSecond_IndependentOfFrameRate()
+    {
+        static (float Traveled, float MovingSeconds) MeasureWander(double dt, int steps)
+        {
+            var w = new World { Player = null };
+            var s = new Scavenger(Vector3.Zero, new Random(1));
+            float traveled = 0;
+            float movingSeconds = 0;
+            for (int i = 0; i < steps; i++)
+            {
+                bool thinksThisFrame = s.AiClockMs + dt * 1000 >= s.AiCycleMs;
+                var before = s.Position;
+                s.Update(dt, w);
+                traveled += Vector3.Distance(before, s.Position);
+                if (!thinksThisFrame) movingSeconds += (float)dt;
+            }
+            return (traveled, movingSeconds);
+        }
+
+        // 2 seconds at 60 FPS (120 steps) and at 5 FPS (10 steps of 0.2 s)
+        var (dist60, active60) = MeasureWander(1.0 / 60.0, 120);
+        var (dist5, active5) = MeasureWander(0.2, 10);
+
+        Assert.Equal(Scavenger.WanderSpeed, dist60 / active60, 2);
+        Assert.Equal(Scavenger.WanderSpeed, dist5 / active5, 2);
+        Assert.True(dist60 > 1.9f, $"60 FPS scavenger only moved {dist60} units in 2 s.");
+        Assert.True(dist5 > 1.5f, $"5 FPS scavenger only moved {dist5} units in 2 s.");
+    }
+
+    [Fact]
     public void Turning_is_limited_to_the_given_angle()
     {
         var turned = Scavenger.TurnToward(Vector3.UnitZ, Vector3.UnitX, 0.1f);

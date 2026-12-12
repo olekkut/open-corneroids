@@ -363,8 +363,17 @@ public sealed class Scavenger : Creature
         if (!_attacking || world.Player is not { } player)
         {
             var to = _goal - Position;
-            if (to.Length() <= 2) _goal = NextGoal(world.Random);
-            else Velocity = Vector3.Normalize(to) * WanderSpeed;
+            if (to.Length() <= 2)
+            {
+                _goal = NextGoal(world.Random);
+                to = _goal - Position;
+            }
+            if (to.Length() > 2)
+            {
+                Velocity = Vector3.Normalize(to) * WanderSpeed;
+                // Mark as driven so Creature.Integrate does not apply idle friction while wandering.
+                Push(Vector3.Zero);
+            }
             if (Velocity.LengthSquared() > 1e-6f) Facing = TurnToward(Facing, Vector3.Normalize(Velocity), TurnRate * (float)dt);
             return;
         }
