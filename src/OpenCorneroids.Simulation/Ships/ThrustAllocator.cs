@@ -361,11 +361,17 @@ public static class ThrustAllocator
         {
             var t = thrusters[i];
             float throttle = float.IsFinite(throttles[i]) ? Math.Clamp(throttles[i], 0, 1) : 0;
+            if (throttle == 0) continue;
             float magnitude = float.IsFinite(t.MaxForce) ? Math.Max(0, t.MaxForce) : 0;
             var f = t.LocalForceDirection * (magnitude * throttle * availability);
             if (!Finite(f)) continue;
             force += f;
-            torque += Vector3.Cross(t.LocalPosition - comLocal, f);
+            var arm = t.LocalPosition - comLocal;
+            if (Finite(arm))
+            {
+                var cross = Vector3.Cross(arm, f);
+                if (Finite(cross)) torque += cross;
+            }
         }
         return (force, torque);
     }
