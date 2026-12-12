@@ -53,13 +53,13 @@ public partial class Main : Node
         GD.Print($"BYOA roots: {string.Join("; ", _roots)}; {_library.Packs.Count} packs, {_library.Itemsets.Count} itemsets");
         GD.Print($"Worlds folder: {WorldSaves.Folder}");
 
-        bool immediateQuit = _timedPolicy.ImmediateSaveAndQuit;
+        var savePlan = CliArgRules.PlanStartupSave(_args.NewWorld is not null, _timedPolicy);
         WorldView? world = null;
         if (_args.Load is { } name)
         {
             if (WorldSaves.FindFile(name) is { } file)
             {
-                if (immediateQuit) world = LoadWorld(file);
+                if (savePlan.ImmediateSaveAndQuit) world = LoadWorld(file);
                 else StartGuardedLoad(gen => LoadWorldAsync(file, gen));
             }
             else ShowMenu($"There is no saved world called '{name}'.");
@@ -71,8 +71,8 @@ public partial class Main : Node
                 var packs = _args.TexturePacks.Select(_library.FindPack).OfType<PackInfo>().ToList();
                 var worldName = _args.NewWorld is { Length: > 0 } n ? n : WorldSaves.NextDefaultName();
                 var settings = new NewWorldSettings(entry, packs, worldName, _args.Seed ?? WorldSaves.DefaultSeed, _args.Creative);
-                if (immediateQuit) world = StartNewWorld(settings);
-                else StartGuardedLoad(gen => StartNewWorldAsync(settings, gen));
+                if (savePlan.ImmediateSaveAndQuit) world = StartNewWorld(settings);
+                else StartGuardedLoad(gen => StartNewWorldAsync(settings, gen, saveWhenReady: savePlan.SaveWhenAsyncNewWorldReady));
             }
             else
             {
@@ -86,18 +86,15 @@ public partial class Main : Node
             if (_args.Menu is { } page) menu.OpenPage(page);
         }
 
-        if (_args.NewWorld is not null || _args.QuitAfterSave)
+        if (savePlan.ImmediateSaveAndQuit)
         {
             // With --frames or --seconds the world (started in the background) runs that long first (held controls, a
-            // flying ship) and is saved then, in _Process; only an untimed run saves and quits here.
-            if (immediateQuit)
-            {
-                var error = world is null ? "no world was started" : world.Save();
-                GD.Print(error is not null ? $"Not saved ({error}); quitting"
-                    : world!.HoldSaves ? "Not saved (the load is waiting for a confirmation); quitting"
-                    : "Saved; quitting (--quit-after-save)");
-                GetTree().Quit(error is null ? 0 : 1);
-            }
+            // flying ship) and is saved then, in _Process; only an untimed --quit-after-save run saves and quits here.
+            var error = world is null ? "no world was started" : world.Save();
+            GD.Print(error is not null ? $"Not saved ({error}); quitting"
+                : world!.HoldSaves ? "Not saved (the load is waiting for a confirmation); quitting"
+                : "Saved; quitting (--quit-after-save)");
+            GetTree().Quit(error is null ? 0 : 1);
         }
     }
 
@@ -259,7 +256,7 @@ public partial class Main : Node
         }
     }
 
-    async Task<WorldView?> StartNewWorldAsync(NewWorldSettings settings, int generation)
+    async Task<WorldView?> StartNewWorldAsync(NewWorldSettings settings, int generation, bool saveWhenReady = false)
     {
         var loading = new LoadingScreen();
         loading.Setup(settings.Name);
@@ -331,6 +328,7 @@ public partial class Main : Node
         if (!_hooksApplied && !world.Creative) world.Give(_args.Give);
         if (!_hooksApplied && !world.Creative) world.DropInFront(_args.Drop);
         ApplyHooks(world);
+        if (saveWhenReady) world.Save();
         return world;
     }
 

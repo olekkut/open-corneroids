@@ -150,10 +150,16 @@ public sealed class GameArgs
             var (name, value) = arg.Split('=', 2) is [var n, var v] ? (n, v) : (arg, "");
             switch (name)
             {
-                case "--byoa-dir": parsed.ByoaDir = value; break;
+                case "--byoa-dir":
+                    if (CliArgRules.TryRequireValue(name, value, out var byoaDir, out var byoaWarn)) parsed.ByoaDir = byoaDir;
+                    else Godot.GD.PushWarning(byoaWarn);
+                    break;
                 case "--itemset": parsed.Itemset = value.Length > 0 ? value : "auto"; break;
                 case "--textures": parsed.TexturePacks.AddRange(value.Split(',', StringSplitOptions.RemoveEmptyEntries)); break;
-                case "--screenshot": parsed.ScreenshotPath = value; break;
+                case "--screenshot":
+                    if (CliArgRules.TryRequireValue(name, value, out var screenshotPath, out var screenshotWarn)) parsed.ScreenshotPath = screenshotPath;
+                    else Godot.GD.PushWarning(screenshotWarn);
+                    break;
                 case "--showcase": parsed.Showcase = parsed.Creative = true; break;
                 case "--creative": parsed.Creative = true; break;
                 case "--open": parsed.Open = value.ToLowerInvariant(); break;
@@ -170,9 +176,15 @@ public sealed class GameArgs
                 case "--bind-camera": parsed.BindCamera = true; break;
                 case "--give": parsed.Give.AddRange(ParseGive(value)); break;
                 case "--drop": parsed.Drop.AddRange(ParseGive(value)); break;
-                case "--record": parsed.RecordDir = value; break;
+                case "--record":
+                    if (CliArgRules.TryRequireValue(name, value, out var recordDir, out var recordWarn)) parsed.RecordDir = recordDir;
+                    else Godot.GD.PushWarning(recordWarn);
+                    break;
                 case "--new-world": parsed.NewWorld = value; break;
-                case "--load": parsed.Load = value; break;
+                case "--load":
+                    if (CliArgRules.TryRequireValue(name, value, out var loadName, out var loadWarn)) parsed.Load = loadName;
+                    else Godot.GD.PushWarning(loadWarn);
+                    break;
                 case "--quit-after-save": parsed.QuitAfterSave = true; break;
                 case "--open-doors": parsed.OpenDoors = true; break;
                 case "--place": parsed.Place = true; break;
