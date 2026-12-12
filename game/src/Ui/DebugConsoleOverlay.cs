@@ -19,7 +19,7 @@ public partial class DebugConsoleOverlay : CanvasLayer
 
     readonly DebugConsole _console = new();
     IDebugConsoleHost _host = null!;
-    Func<bool>? _otherWindowOpen;
+    Func<bool>? _shouldCaptureOnClose;
 
     Control _root = null!;
     ScrollContainer _scroll = null!;
@@ -28,11 +28,11 @@ public partial class DebugConsoleOverlay : CanvasLayer
 
     public bool IsOpen => _root is not null && _root.Visible;
 
-    public void Setup(IDebugConsoleHost host, Func<bool>? otherWindowOpen = null)
+    public void Setup(IDebugConsoleHost host, Func<bool>? shouldCaptureOnClose = null)
     {
         _host = host;
-        _otherWindowOpen = otherWindowOpen;
-        Layer = 5;   // above HUD and modal windows
+        _shouldCaptureOnClose = shouldCaptureOnClose;
+        Layer = 7;   // above HUD, in-world windows, and Layer-6 menus
 
         _root = new Control { Visible = false, MouseFilter = Control.MouseFilterEnum.Stop };
         _root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -180,7 +180,7 @@ public partial class DebugConsoleOverlay : CanvasLayer
         if (!IsOpen) return;
         _input.ReleaseFocus();
         _root.Visible = false;
-        if (_otherWindowOpen?.Invoke() != true)
+        if (_shouldCaptureOnClose is null || _shouldCaptureOnClose())
             Input.MouseMode = Input.MouseModeEnum.Captured;
     }
 

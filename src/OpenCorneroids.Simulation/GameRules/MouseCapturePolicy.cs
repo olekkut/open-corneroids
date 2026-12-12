@@ -1,0 +1,18 @@
+namespace OpenCorneroids.Simulation.GameRules;
+
+/// <summary>
+/// Unified mouse-capture decision shared across in-world overlays (debug console, in-world windows, modal menus,
+/// beacon dialog, death screen, and locked scripted runs), so closing one overlay never captures the mouse while
+/// another blocker remains active.
+/// </summary>
+public static class MouseCapturePolicy
+{
+    public static bool ShouldCaptureMouse(
+        bool windowsOpen,
+        bool menusOpen,
+        bool consoleOpen,
+        bool beaconDialogOpen,
+        bool isDead,
+        bool inputLocked) =>
+        !windowsOpen && !menusOpen && !consoleOpen && !beaconDialogOpen && !isDead && !inputLocked;
+}

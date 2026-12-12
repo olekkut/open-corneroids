@@ -21,6 +21,7 @@ public partial class FlyCamera
     int _pickedBeacon = -1;
     /// <summary>The "Beacon" name window while it is open; play input stops meanwhile, the game runs on.</summary>
     ConfirmationDialog? _beaconDialog;
+    public bool BeaconDialogOpen => _beaconDialog is not null;
     MeshInstance3D? _beaconBox;
 
     /// <summary>The red box on the picked beacon: 1 m, as in the original.</summary>
@@ -125,7 +126,7 @@ public partial class FlyCamera
 
     void RecaptureAfterDialog()
     {
-        if (!_inputLocked && !_dead && !WindowOpen) Input.MouseMode = Input.MouseModeEnum.Captured;
+        if (CanCaptureMouse) Input.MouseMode = Input.MouseModeEnum.Captured;
     }
 
     /// <summary>The help text over the crosshair while the tool is in hand (with <c>cl_show_hints</c>).</summary>

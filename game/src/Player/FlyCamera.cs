@@ -129,7 +129,7 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
             // Brought back without the Respawn button (heal, god, a switch to creative): stay where the body is.
             _dead = false;
             _hud.HideDeath();
-            if (!_inputLocked && !WindowOpen) Input.MouseMode = Input.MouseModeEnum.Captured;
+            if (CanCaptureMouse) Input.MouseMode = Input.MouseModeEnum.Captured;
         }
         return _dead;
     }
@@ -482,6 +482,14 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
     }
 
     bool WindowOpen => _windows?.IsOpen == true || _consoleOverlay?.IsOpen == true || MenusOpen?.Invoke() == true || _beaconDialog is not null;
+
+    bool CanCaptureMouse => MouseCapturePolicy.ShouldCaptureMouse(
+        windowsOpen: _windows?.IsOpen == true,
+        menusOpen: MenusOpen?.Invoke() == true,
+        consoleOpen: _consoleOverlay?.IsOpen == true,
+        beaconDialogOpen: _beaconDialog is not null,
+        isDead: _dead,
+        inputLocked: _inputLocked);
 
     /// <summary>Whether a menu (the Game menu, Options, the welcome window) is up; set by the world.</summary>
     public Func<bool>? MenusOpen { get; set; }

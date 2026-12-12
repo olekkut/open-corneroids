@@ -1,0 +1,39 @@
+using OpenCorneroids.Simulation.GameRules;
+
+namespace OpenCorneroids.Simulation.Tests.GameRules;
+
+public sealed class MouseCapturePolicyTests
+{
+    [Fact]
+    public void AllClear_CapturesMouse()
+    {
+        Assert.True(MouseCapturePolicy.ShouldCaptureMouse(
+            windowsOpen: false,
+            menusOpen: false,
+            consoleOpen: false,
+            beaconDialogOpen: false,
+            isDead: false,
+            inputLocked: false));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, false, false, false)]   // GameWindows open
+    [InlineData(false, true, false, false, false, false)]   // Layer-6 menu open (Welcome / GameMenu / Options)
+    [InlineData(false, false, true, false, false, false)]   // Debug console open
+    [InlineData(false, false, false, true, false, false)]   // Beacon name dialog open
+    [InlineData(false, false, false, false, true, false)]   // Player dead (Respawn button visible)
+    [InlineData(false, false, false, false, false, true)]   // Scripted/timed run input lock
+    [InlineData(true, false, true, false, false, false)]    // Chest + Debug console
+    [InlineData(false, true, false, false, true, false)]    // Dead + Game menu
+    public void AnyBlockerActive_DoesNotCaptureMouse(
+        bool windowsOpen,
+        bool menusOpen,
+        bool consoleOpen,
+        bool beaconDialogOpen,
+        bool isDead,
+        bool inputLocked)
+    {
+        Assert.False(MouseCapturePolicy.ShouldCaptureMouse(
+            windowsOpen, menusOpen, consoleOpen, beaconDialogOpen, isDead, inputLocked));
+    }
+}

@@ -232,7 +232,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
 
         var consoleOverlay = new DebugConsoleOverlay { Name = "DebugConsole" };
         AddChild(consoleOverlay);
-        consoleOverlay.Setup(this, () => windows.IsOpen);
+        consoleOverlay.Setup(this, ShouldCaptureMouse);
         DebugConsole = consoleOverlay;
 
         var camera = new FlyCamera { Name = "Player", Position = eye, Beacons = Beacons };
@@ -375,10 +375,20 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         }).Closed += Recapture;
     }
 
+    bool ShouldCaptureMouse() =>
+        Player is not null && IsInstanceValid(Player) &&
+        MouseCapturePolicy.ShouldCaptureMouse(
+            windowsOpen: _windows.IsOpen,
+            menusOpen: MenusOpen,
+            consoleOpen: DebugConsole.IsOpen,
+            beaconDialogOpen: Player.BeaconDialogOpen,
+            isDead: Player.IsDead,
+            inputLocked: Player.InputLocked);
+
     /// <summary>Takes the mouse back for looking once the last menu closed (and no window or dialog wants it).</summary>
     void Recapture() => Callable.From(() =>
     {
-        if (!IsInstanceValid(this) || MenusOpen || _windows.IsOpen || DebugConsole.IsOpen || Player.InputLocked || Player.IsDead) return;
+        if (!IsInstanceValid(this) || !ShouldCaptureMouse()) return;
         Input.MouseMode = Input.MouseModeEnum.Captured;
     }).CallDeferred();
 
