@@ -10,6 +10,9 @@ namespace OpenCorneroids.Simulation.Persistence.Nbt;
 /// </summary>
 public static class NbtReader
 {
+    /// <summary>Maximum allowed nesting depth for compound and list tags.</summary>
+    public const int MaxNestingDepth = 64;
+
     public static NbtCompound ReadRoot(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -48,12 +51,15 @@ public static class NbtReader
 
         string rootName = ReadString(stream);
         var root = new NbtCompound(rootName);
-        ReadCompoundPayload(stream, root);
+        ReadCompoundPayload(stream, root, depth: 0);
         return root;
     }
 
-    private static void ReadCompoundPayload(Stream stream, NbtCompound compound)
+    private static void ReadCompoundPayload(Stream stream, NbtCompound compound, int depth)
     {
+        if (depth > MaxNestingDepth)
+            throw new InvalidDataException($"NBT nesting depth exceeds maximum allowed ({MaxNestingDepth}).");
+
         while (true)
         {
             byte tagType = ReadByteOrThrow(stream);
@@ -61,12 +67,12 @@ public static class NbtReader
                 break;
 
             string name = ReadString(stream);
-            var tag = ReadPayload(stream, (NbtTagType)tagType, name);
+            var tag = ReadPayload(stream, (NbtTagType)tagType, name, depth + 1);
             compound.Add(tag);
         }
     }
 
-    private static NbtTag ReadPayload(Stream stream, NbtTagType tagType, string name)
+    private static NbtTag ReadPayload(Stream stream, NbtTagType tagType, string name, int depth)
     {
         return tagType switch
         {
@@ -78,23 +84,26 @@ public static class NbtReader
             NbtTagType.Double => new NbtDouble(name, ReadDouble(stream)),
             NbtTagType.ByteArray => new NbtByteArray(name, ReadByteArray(stream)),
             NbtTagType.String => new NbtString(name, ReadString(stream)),
-            NbtTagType.List => ReadListPayload(stream, name),
-            NbtTagType.Compound => ReadCompoundTag(stream, name),
+            NbtTagType.List => ReadListPayload(stream, name, depth),
+            NbtTagType.Compound => ReadCompoundTag(stream, name, depth),
             NbtTagType.IntArray => new NbtIntArray(name, ReadIntArray(stream)),
             NbtTagType.LongArray => new NbtLongArray(name, ReadLongArray(stream)),
             _ => throw new InvalidDataException($"Unsupported or unknown NBT tag type {(byte)tagType}.")
         };
     }
 
-    private static NbtCompound ReadCompoundTag(Stream stream, string name)
+    private static NbtCompound ReadCompoundTag(Stream stream, string name, int depth)
     {
         var compound = new NbtCompound(name);
-        ReadCompoundPayload(stream, compound);
+        ReadCompoundPayload(stream, compound, depth);
         return compound;
     }
 
-    private static NbtList ReadListPayload(Stream stream, string name)
+    private static NbtList ReadListPayload(Stream stream, string name, int depth)
     {
+        if (depth > MaxNestingDepth)
+            throw new InvalidDataException($"NBT nesting depth exceeds maximum allowed ({MaxNestingDepth}).");
+
         byte itemType = ReadByteOrThrow(stream);
         int count = ReadInt(stream);
 
@@ -104,7 +113,7 @@ public static class NbtReader
 
         for (int i = 0; i < count; i++)
         {
-            var item = ReadPayload(stream, (NbtTagType)itemType, string.Empty);
+            var item = ReadPayload(stream, (NbtTagType)itemType, string.Empty, depth + 1);
             list.Add(item);
         }
         return list;

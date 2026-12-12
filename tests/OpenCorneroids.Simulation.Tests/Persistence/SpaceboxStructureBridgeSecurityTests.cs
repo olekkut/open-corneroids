@@ -580,6 +580,80 @@ public class SpaceboxStructureBridgeSecurityTests
         Assert.Throws<ArgumentNullException>(() => SpaceboxStructureBridge.Export(validShip, null!));
     }
 
+    [Fact]
+    public void Import_DeeplyNestedNbtCompounds_ThrowsWorldSaveException()
+    {
+        // 1. Valid SBS payload with an extra 256-level nested compound (properly closed)
+        var root = CreateMinimalValidRootCompound(1, 1, 1);
+        var current = root;
+        for (int i = 0; i < 256; i++)
+        {
+            var child = new NbtCompound($"level_{i}");
+            current.Add(child);
+            current = child;
+        }
+
+        using var closedMs = new MemoryStream();
+        NbtWriter.WriteRoot(closedMs, root);
+        closedMs.Position = 0;
+
+        var closedEx = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(closedMs));
+        Assert.IsType<InvalidDataException>(closedEx.InnerException);
+
+        // 2. 1,024 unclosed nested TAG_Compound headers (would recurse to EOF or overflow stack)
+        using var unclosedMs = new MemoryStream();
+        unclosedMs.WriteByte((byte)NbtTagType.Compound);
+        unclosedMs.WriteByte(0);
+        unclosedMs.WriteByte(0);
+        for (int i = 0; i < 1024; i++)
+        {
+            unclosedMs.WriteByte((byte)NbtTagType.Compound);
+            unclosedMs.WriteByte(0);
+            unclosedMs.WriteByte(1);
+            unclosedMs.WriteByte((byte)'a');
+        }
+        unclosedMs.Position = 0;
+
+        var unclosedEx = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(unclosedMs));
+        Assert.IsType<InvalidDataException>(unclosedEx.InnerException);
+    }
+
+    [Fact]
+    public void Import_DeeplyNestedNbtLists_ThrowsWorldSaveException()
+    {
+        // Build a 256-level nested TAG_List of TAG_List ending in an empty list
+        using var ms = new MemoryStream();
+        ms.WriteByte((byte)NbtTagType.Compound);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+
+        ms.WriteByte((byte)NbtTagType.List);
+        ms.WriteByte(0);
+        ms.WriteByte(1);
+        ms.WriteByte((byte)'L');
+        for (int i = 0; i < 256; i++)
+        {
+            ms.WriteByte((byte)NbtTagType.List);
+            ms.WriteByte(0);
+            ms.WriteByte(0);
+            ms.WriteByte(0);
+            ms.WriteByte(1);
+        }
+        ms.WriteByte((byte)NbtTagType.End);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+        ms.WriteByte(0);
+        ms.WriteByte((byte)NbtTagType.End);
+
+        ms.Position = 0;
+        Assert.Throws<InvalidDataException>(() => NbtReader.ReadRootUncompressed(ms));
+
+        ms.Position = 0;
+        var ex = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(ms));
+        Assert.IsType<InvalidDataException>(ex.InnerException);
+    }
+
     // =========================================================================
     // Helper Methods
     // =========================================================================
