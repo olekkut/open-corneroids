@@ -7,8 +7,8 @@
 [![CI](https://github.com/olekkut/open-corneroids/actions/workflows/ci.yml/badge.svg)](https://github.com/olekkut/open-corneroids/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/olekkut/open-corneroids?include_prereleases&label=release)](https://github.com/olekkut/open-corneroids/releases)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
-[![Godot](https://img.shields.io/badge/Godot-4.7.2%20.NET-478cbf.svg)](https://godotengine.org)
-[![.NET](https://img.shields.io/badge/.NET-8-512bd4.svg)](https://dotnet.microsoft.com)
+[![Godot](https://img.shields.io/badge/Godot-4.8%20.NET-478cbf.svg)](https://godotengine.org)
+[![.NET](https://img.shields.io/badge/.NET-10-512bd4.svg)](https://dotnet.microsoft.com)
 
 A remake of **[Corneroids](http://www.corneroids.com/)**, Mikko Pulkki's 2012 voxel space sandbox, in **Godot 4** and
 **C#**. Mine asteroids, craft parts, build a ship block by block, wire up its power and thrusters, and fly it through
@@ -124,7 +124,7 @@ left mouse button to fire all guns).
 
 ## Building from source
 
-You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+You need [Godot 4.8 .NET](https://godotengine.org/download) and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
 git clone https://github.com/olekkut/open-corneroids.git

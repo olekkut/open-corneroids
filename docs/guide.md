@@ -4,8 +4,8 @@ How to run, play and develop the game in detail. The [README](../README.md) is t
 
 ## Requirements
 
-- Godot Engine – .NET 4.7.2 (the standard build can't run C#)
-- .NET SDK 8 or later
+- Godot Engine – .NET 4.8 (the standard build can't run C#)
+- .NET SDK 10 or later
 
 ## Content
 

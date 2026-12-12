@@ -31,8 +31,8 @@ start "" "%GODOT%" --path game -- %*
 exit /b 0
 
 :no_godot
-echo Godot .NET 4.7.2 was not found.
-echo Put the Godot_v4.7.2-stable_mono_win64 folder in this repository, or set OPEN_CORNEROIDS_GODOT
-echo to the full path of Godot_v4.7.2-stable_mono_win64.exe.
+echo Godot .NET 4.8 was not found.
+echo Put the Godot_v4.8-stable_mono_win64 folder in this repository, or set OPEN_CORNEROIDS_GODOT
+echo to the full path of Godot_v4.8-stable_mono_win64.exe.
 pause
 exit /b 1
