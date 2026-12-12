@@ -342,9 +342,6 @@ public abstract partial class BlockGrid
     /// distance and chunks of different grids compare fairly.</summary>
     static readonly Func<int, int, float> DistanceToEye = (queue, slot) => Live[queue].ChunkCenter(slot).DistanceSquaredTo(_eyes[queue]);
 
-    /// <summary>Chunks waiting for their mesh.</summary>
-    public int PendingChunks => _dirty.Count;
-
     public override void _EnterTree()
     {
         Live.Add(this);

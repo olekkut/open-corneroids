@@ -84,22 +84,11 @@ public partial class WorldView
             return false;
         }
 
-        ShipGrid? chosen = null;
-        if (string.IsNullOrWhiteSpace(selector))
-        {
-            chosen = Grids.Ships
+        var chosen = string.IsNullOrWhiteSpace(selector)
+            ? Grids.Ships
                 .OrderBy(s => s.ToGlobal(s.Mass.CenterOfMass.ToGodot()).DistanceSquaredTo(Player.GlobalPosition))
-                .First();
-        }
-        else if (InvariantParsing.TryParseInt(selector, out int idx) && idx >= 1 && idx <= Grids.Ships.Count)
-        {
-            chosen = Grids.Ships[idx - 1];
-        }
-        else
-        {
-            chosen = Grids.Ships.FirstOrDefault(s => s.Name.ToString().Equals(selector, StringComparison.OrdinalIgnoreCase))
-                  ?? Grids.Ships.FirstOrDefault(s => s.Name.ToString().Contains(selector, StringComparison.OrdinalIgnoreCase));
-        }
+                .First()
+            : FindShipBySelector(selector);
 
         if (chosen is null)
         {
@@ -189,20 +178,9 @@ public partial class WorldView
     {
         try
         {
-            ShipGrid? chosen = null;
-            if (string.IsNullOrWhiteSpace(selector))
-            {
-                chosen = Player.PilotShip ?? (Grids.Ships.Count > 0 ? Grids.Ships[0] : null);
-            }
-            else if (int.TryParse(selector.TrimStart('#'), System.Globalization.CultureInfo.InvariantCulture, out int index) && index >= 1 && index <= Grids.Ships.Count)
-            {
-                chosen = Grids.Ships[index - 1];
-            }
-            else
-            {
-                chosen = Grids.Ships.FirstOrDefault(s => s.Name.ToString().Equals(selector, StringComparison.OrdinalIgnoreCase))
-                    ?? Grids.Ships.FirstOrDefault(s => s.Name.ToString().Contains(selector, StringComparison.OrdinalIgnoreCase));
-            }
+            var chosen = string.IsNullOrWhiteSpace(selector)
+                ? Player.PilotShip ?? (Grids.Ships.Count > 0 ? Grids.Ships[0] : null)
+                : FindShipBySelector(selector);
 
             if (chosen is null)
                 return string.IsNullOrWhiteSpace(selector)
@@ -233,4 +211,12 @@ public partial class WorldView
 
     string IDebugConsoleHost.Stress(StressRequest request) =>
         new StressBuilder(Grids, Player, Creatures).Build(request);
+
+    ShipGrid? FindShipBySelector(string selector)
+    {
+        if (InvariantParsing.TryParseInt(selector.TrimStart('#'), out int index) && index >= 1 && index <= Grids.Ships.Count)
+            return Grids.Ships[index - 1];
+        return Grids.Ships.FirstOrDefault(s => s.Name.ToString().Equals(selector, StringComparison.OrdinalIgnoreCase))
+            ?? Grids.Ships.FirstOrDefault(s => s.Name.ToString().Contains(selector, StringComparison.OrdinalIgnoreCase));
+    }
 }

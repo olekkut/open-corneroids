@@ -80,9 +80,6 @@ public partial class GameWindows : CanvasLayer
     /// <summary>True while the overlaid <c>"Press any key"</c> prompt is waiting for a key for a colour group.</summary>
     public bool IsListeningForKey => IsOpen && _consolePanel.Visible && _waitingGroup >= 0;
 
-    /// <summary>The station whose blueprints are on screen, or null when another window is open.</summary>
-    public CraftingStation? OpenStation { get; private set; }
-
     /// <param name="endless">Items the player can always take another of (the starting drill and stations).</param>
     public void Setup(Inventory? inventory, Suit? suit, ItemsetDef itemset, ItemIcons icons, IReadOnlyList<int> endless)
     {
@@ -349,12 +346,9 @@ public partial class GameWindows : CanvasLayer
 
     public bool HasSurvivalInventory => _inventory is not null && _character is not null;
 
-    public bool IsHelpOpen => IsOpen && _helpPanel.Visible;
-
     public void OpenInventory()
     {
         if (_inventory is null || _character is null) return;
-        OpenStation = null;
         HideAllPanels();
         _backdrop.Visible = true;
         _character.Visible = true;
@@ -366,7 +360,6 @@ public partial class GameWindows : CanvasLayer
     public void OpenCrafting(CraftingStation station, string title)
     {
         if (_crafting is null || _inventory is null) return;
-        OpenStation = station;
         HideAllPanels();
         _backdrop.Visible = true;
         _crafting.ShowStation(station, title);
@@ -384,7 +377,6 @@ public partial class GameWindows : CanvasLayer
     public void OpenContainer(Inventory container, int width, Func<bool>? stillThere = null)
     {
         if (_container is null || _inventory is null) return;
-        OpenStation = null;
         HideAllPanels();
         _backdrop.Visible = true;
         _row.AddThemeConstantOverride("separation", ContainerGap);
@@ -406,7 +398,6 @@ public partial class GameWindows : CanvasLayer
     /// if <paramref name="stillThere"/> reports the console or its grid vanished.</summary>
     public void OpenConsoleWindow(BlockGrid grid, Vector3I consoleCell, ConsoleComponent component, Action? onSetCamera = null, Func<bool>? stillThere = null)
     {
-        OpenStation = null;
         HideAllPanels();
         _consoleGrid = grid;
         _consoleCell = consoleCell.ToInt3();
@@ -422,7 +413,6 @@ public partial class GameWindows : CanvasLayer
     /// <summary>Opens the <c>"Power network"</c> status popup for <paramref name="network"/>, as in the original.</summary>
     public void OpenPowerWindow(PowerNetworkInfo network)
     {
-        OpenStation = null;
         HideAllPanels();
         _powerBlocksLabel.Text = $"Block count:  {network.BlockCount}";
         _powerBalanceLabel.Text = FormattableString.Invariant($"Power balance:  {network.Balance:0.#}");
@@ -435,7 +425,6 @@ public partial class GameWindows : CanvasLayer
     /// <summary>Opens the <c>F1</c> controls &amp; gameplay help window.</summary>
     public void OpenHelpWindow()
     {
-        OpenStation = null;
         HideAllPanels();
         _backdrop.Visible = true;
         _helpPanel.Visible = true;
@@ -539,7 +528,6 @@ public partial class GameWindows : CanvasLayer
         if (!IsOpen) return;
         HideAllPanels();
         _root.Visible = false;
-        OpenStation = null;
         if (ShouldCaptureOnClose is null || ShouldCaptureOnClose())
             Input.MouseMode = Input.MouseModeEnum.Captured;
     }

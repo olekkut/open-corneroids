@@ -437,8 +437,6 @@ public partial class Hud : CanvasLayer
         ApplyVisibility();
     }
 
-    public bool DeathShown => _deathShown;
-
     Control BuildDeathScreen()
     {
         var screen = new Control { Visible = false, MouseFilter = Control.MouseFilterEnum.Stop };
@@ -615,6 +613,8 @@ public partial class Hud : CanvasLayer
     sealed partial class SpeedConeView : Control
     {
         const int Segments = 16;
+        static readonly Comparer<(float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)> DepthComparer =
+            Comparer<(float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)>.Create((x, y) => x.Depth.CompareTo(y.Depth));
         Vector3 _viewVelocity;
         readonly (float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)[] _faces = new (float, Vector2, Vector2, Vector2, Color)[Segments * 2];
         readonly Vector2[] _tri = new Vector2[3];
@@ -685,7 +685,7 @@ public partial class Hud : CanvasLayer
                 _faces[count++] = (baseDepth, pBase, Project(r1), Project(r0), baseColor);
             }
 
-            Array.Sort(_faces, 0, count, Comparer<(float Depth, Vector2 A, Vector2 B, Vector2 C, Color Color)>.Create((x, y) => x.Depth.CompareTo(y.Depth)));
+            Array.Sort(_faces, 0, count, DepthComparer);
             for (int i = 0; i < count; i++)
             {
                 var f = _faces[i];

@@ -139,7 +139,7 @@ public partial class FlyCamera
         _hud.SetCenterPrompt("");
         (_mouseDelta, _mouseRate) = (Vector2.Zero, Vector3.Zero);
         (_seatYaw, _seatPitch) = (0, 0);
-        Motor.Velocity = Motor.Drift = Vector3.Zero;
+        Motor.Velocity = Vector3.Zero;
         _riding = null;
         UpdateSeatedControlsHint();
         _bob.ResetOnExternalTransform();
@@ -199,7 +199,7 @@ public partial class FlyCamera
         // view, the seat's own look, which waited while the camera turned, as in the original.
         GlobalBasis = new Basis(look.GetRotationQuaternion());
         _bob.ResetOnExternalTransform();
-        Motor.Velocity = Motor.Drift = Vector3.Zero;
+        Motor.Velocity = Vector3.Zero;
         if (FixedCamera) LevelAstronautView();
         RememberRide();
         if (warning) _hud.Flash(message, warning: true);

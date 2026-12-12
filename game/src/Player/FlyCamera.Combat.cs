@@ -127,7 +127,7 @@ public partial class FlyCamera
         _mode.OnDeath(_deathAt);
         _heartbeat.Reset();
         SoundSystem.Current?.PlayLocal(SoundCue.PlayerDeath);
-        Motor.Velocity = Motor.Drift = Vector3.Zero;
+        Motor.Velocity = Vector3.Zero;
         _dead = true;
         _hud.SetCenterPrompt("");
         _hud.ShowProgress(null);

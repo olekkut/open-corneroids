@@ -211,10 +211,8 @@ public abstract class PlayMode
             return new SpacePlacementPlan(block, objCenter, grid, originCell, shape, Orientation, attach.LineTargetWorld, objProblem);
         }
 
-        long shipCells = 0;
-        foreach (var existing in Grids.Ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
         var rotatedSize = shape?.RotatedSize(Orientation) ?? new Int3(1, 1, 1);
-        var fleetProblem = Launch.FleetProblem(Grids.Ships.Count, shipCells)
+        var fleetProblem = Grids.FleetProblem()
                            ?? FloatingShipPlacement.PlanOrigin(rotatedSize, Launch.ShipGridSize).Problem;
         return new SpacePlacementPlan(block, worldPos, null, Vector3I.Zero, shape, Orientation, null, fleetProblem);
     }

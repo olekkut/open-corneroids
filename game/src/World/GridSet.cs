@@ -238,6 +238,21 @@ public sealed partial class GridSet
         return (origin + dir * along).DistanceSquaredTo(center) <= radius * radius;
     }
 
+    /// <summary>Total voxel cell capacity across all active ships.</summary>
+    public long FleetCellCount()
+    {
+        long shipCells = 0;
+        for (int i = 0; i < _ships.Count; i++)
+        {
+            long size = _ships[i].GridSize;
+            shipCells += size * size * size;
+        }
+        return shipCells;
+    }
+
+    /// <summary>Returns why another ship cannot join the fleet, or null when within limits.</summary>
+    public string? FleetProblem() => ShipLaunch.FleetProblem(_ships.Count, FleetCellCount());
+
     /// <summary>
     /// E on a console of the static world: the structure attached to it (<see cref="Structure.Collect"/>, stopping at
     /// asteroid rock and minerals, multi-blocks included) leaves the world and becomes a new ship at the same world
@@ -248,9 +263,7 @@ public sealed partial class GridSet
     public (ShipGrid? Ship, string Message) LaunchShip(BlockTarget console)
     {
         if (console.Grid != World) return (null, "That console is already part of a ship");
-        long shipCells = 0;
-        foreach (var existing in _ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
-        if (ShipLaunch.FleetProblem(_ships.Count, shipCells) is { } full) return (null, full);
+        if (FleetProblem() is { } full) return (null, full);
         var world = World;
         var palette = Palette;
         var start = console.Object is { } consoleObject ? consoleObject.ModelCells.OrderBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Z).First() : console.Cell;
@@ -375,8 +388,6 @@ public sealed partial class GridSet
     /// </summary>
     public (ShipGrid? Ship, string? Problem) CreateFloatingShip(ushort block, Vector3 worldPos, Orientation orientation, Func<bool>? pay = null)
     {
-        long shipCells = 0;
-        foreach (var existing in _ships) shipCells += (long)existing.GridSize * existing.GridSize * existing.GridSize;
         var shape = Palette.Shape(block);
         var rotatedSize = shape?.RotatedSize(orientation) ?? new Int3(1, 1, 1);
 
@@ -384,7 +395,7 @@ public sealed partial class GridSet
         var (_, problem) = FloatingShipPlacement.TryExecute(
             rotatedSize,
             _ships.Count,
-            shipCells,
+            FleetCellCount(),
             pay ?? (() => true),
             originInt =>
             {

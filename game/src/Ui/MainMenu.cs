@@ -24,12 +24,10 @@ public partial class MainMenu : Control
     static readonly Color ErrorColor = new(1f, 0.55f, 0.5f);
 
     ContentLibrary _library = null!;
-    IReadOnlyList<string> _roots = [];
 
     public void Setup(ContentLibrary library, IReadOnlyList<string> roots, string? error)
     {
         _library = library;
-        _roots = roots;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
         AddChild(new MenuBackground { Name = "Background" });

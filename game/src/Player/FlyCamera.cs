@@ -130,7 +130,6 @@ public partial class FlyCamera : Camera3D, Projectiles.ITarget
         PinnedAim = null;
         GlobalPosition = worldPos;
         Motor.Velocity = Vector3.Zero;
-        Motor.Drift = Vector3.Zero;
     }
 
     public override void _Process(double delta)

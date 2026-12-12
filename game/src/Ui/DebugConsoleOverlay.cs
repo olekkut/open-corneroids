@@ -160,12 +160,6 @@ public partial class DebugConsoleOverlay : CanvasLayer
         AppendLine("Open Corneroids Debug Console — type 'help' for all commands.", HintColor);
     }
 
-    public void Toggle()
-    {
-        if (IsOpen) Close();
-        else Open();
-    }
-
     public void Open()
     {
         if (IsOpen) return;

@@ -82,7 +82,6 @@ public partial class FlyCamera
             // Valid placements show natural block colours inside white corner brackets, as in the original; blocked ones tint red.
             material.SetShaderParameter("tint", placeable == 1 ? Colors.White : new Color(1f, 0.22f, 0.18f));
             material.SetShaderParameter("tint_amount", placeable == 1 ? 0f : 0.55f);
-            material.SetShaderParameter("opacity", placeable == 1 ? 0.88f : 0.72f);
             _ghostModelMaterials[placeable, cutout] = material;
         }
         _ghostFootprint = new MeshInstance3D

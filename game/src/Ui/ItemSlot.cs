@@ -11,14 +11,13 @@ namespace OpenCorneroids.Game.Ui;
 /// </summary>
 public partial class ItemSlot : PanelContainer
 {
-    public enum Look { Normal, Hotbar, Selected, Picked, Trash }
+    public enum Look { Normal, Hotbar, Selected, Trash }
 
     // Per instance rather than static: Godot resources held in static fields outlive the engine and are reported
     // as leaks at exit.
     readonly StyleBox _normalStyle = ClassicUi.BevelStyle(ClassicUi.SlotFace, ClassicUi.BevelDark, ClassicUi.BevelLight, bevel: 2, marginH: 4, marginV: 4);
     readonly StyleBox _hotbarStyle = ClassicUi.BevelStyle(Color.Color8(186, 186, 186), ClassicUi.BevelDark, ClassicUi.BevelLight, bevel: 2, marginH: 4, marginV: 4);
     readonly StyleBox _selectedStyle = FrameStyle(Color.Color8(196, 196, 196), Colors.White, 3);
-    readonly StyleBox _pickedStyle = FrameStyle(Color.Color8(170, 198, 204), new Color(0.25f, 0.95f, 1f), 3);
     readonly StyleBox _trashStyle = ClassicUi.BevelStyle(Color.Color8(168, 136, 136), ClassicUi.BevelDark, ClassicUi.BevelLight, bevel: 2, marginH: 4, marginV: 4);
 
     TextureRect _icon = null!;
@@ -85,7 +84,6 @@ public partial class ItemSlot : PanelContainer
     {
         Look.Hotbar => _hotbarStyle,
         Look.Selected => _selectedStyle,
-        Look.Picked => _pickedStyle,
         Look.Trash => _trashStyle,
         _ => _normalStyle,
     });

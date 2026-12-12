@@ -282,14 +282,6 @@ public abstract partial class BlockGrid : Node3D
     /// <summary>Every turned cell, for saves and for a launch carrying them onto a ship.</summary>
     public IReadOnlyDictionary<Vector3I, Orientation> Turned => _turned;
 
-    /// <summary>Turns the grid block at <paramref name="p"/> (a turnable one) and remeshes it.</summary>
-    public void SetTurn(Vector3I p, Orientation o)
-    {
-        if (!InGrid(p) || !Turn(p, _voxels[Index(p)], o)) return;
-        Revision++;
-        RebuildAround([p]);
-    }
-
     /// <summary>Records <paramref name="o"/> for the cell without remeshing; false when nothing changed.</summary>
     bool Turn(Vector3I p, ushort block, Orientation o)
     {

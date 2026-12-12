@@ -222,7 +222,6 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         {
             camera.Rotation = new Vector3(saved.Player.Pitch, saved.Player.Yaw, saved.Player.Roll);
             camera.Motor.Velocity = saved.Player.Velocity.ToGodot();
-            camera.Motor.Drift = saved.Player.Drift.ToGodot();
         }
         var shots = new Projectiles { Name = "Projectiles" };
         AddChild(shots);
