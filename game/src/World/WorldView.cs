@@ -268,7 +268,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         {
             var drops = new FloatingItems { Name = "Drops" };
             AddChild(drops);
-            drops.Setup(Inventory, itemset, Icons, () => camera.GlobalPosition);
+            drops.Setup(Inventory, itemset, Icons, () => camera.GlobalPosition, () => camera.IsDead);
             drops.PickedUp += (name, count) => hud.Flash($"+{count} {name}");
             survival.Drops = drops;
             _drops = drops;
@@ -936,7 +936,7 @@ public partial class WorldView : Node3D, IDebugConsoleHost
         if (_drops is not null) return _drops;
         var drops = new FloatingItems { Name = "Drops" };
         AddChild(drops);
-        drops.Setup(Inventory, Itemset, Icons, () => Player.GlobalPosition);
+        drops.Setup(Inventory, Itemset, Icons, () => Player.GlobalPosition, () => Player.IsDead);
         drops.PickedUp += (name, count) => _hud.Flash($"+{count} {name}");
         _drops = drops;
         _windows.Toss = TossFromView;
