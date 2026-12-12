@@ -654,6 +654,90 @@ public class SpaceboxStructureBridgeSecurityTests
         Assert.IsType<InvalidDataException>(ex.InnerException);
     }
 
+    [Fact]
+    public void Import_TruncatedNbtWithHugeDeclaredArrayLength_ThrowsWorldSaveExceptionWithoutAllocating()
+    {
+        // Truncated 15-byte streams declaring huge arrays must reject without allocating the declared buffer
+        static byte[] BuildTruncatedArrayStream(NbtTagType arrayType, int declaredLength)
+        {
+            using var ms = new MemoryStream();
+            ms.WriteByte((byte)NbtTagType.Compound);
+            ms.WriteByte(0);
+            ms.WriteByte(0);
+            ms.WriteByte((byte)arrayType);
+            ms.WriteByte(0);
+            ms.WriteByte(1);
+            ms.WriteByte((byte)'A');
+            Span<byte> lenBuf = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(lenBuf, declaredLength);
+            ms.Write(lenBuf);
+            return ms.ToArray();
+        }
+
+        // Cover both huge lengths above MaxDecompressedBytes (int.MaxValue / 0x3FFFFFFF) and
+        // moderately large lengths within the cap on a truncated stream (must not pre-allocate).
+        var cases = new (NbtTagType Type, int Length)[]
+        {
+            (NbtTagType.ByteArray, 32 * 1024 * 1024),
+            (NbtTagType.IntArray, 8 * 1024 * 1024),
+            (NbtTagType.LongArray, 4 * 1024 * 1024),
+            (NbtTagType.ByteArray, int.MaxValue),
+            (NbtTagType.IntArray, 0x3FFFFFFF),
+            (NbtTagType.LongArray, 0x3FFFFFFF),
+        };
+
+        foreach (var (arrayType, length) in cases)
+        {
+            byte[] data = BuildTruncatedArrayStream(arrayType, length);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            using var ms = new MemoryStream(data);
+            Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(ms));
+            long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            Assert.True(allocDelta < 1024 * 1024,
+                $"Allocated {allocDelta} bytes for truncated {arrayType} claiming length {length}.");
+        }
+    }
+
+    [Fact]
+    public void Import_GzipBomb_ThrowsWorldSaveExceptionWithoutOom()
+    {
+        // Build a valid minimal SBS root plus a 65 MiB zero-filled byte array, streamed through GZip
+        var baseRoot = CreateMinimalValidRootCompound(1, 1, 1);
+        using var baseMs = new MemoryStream();
+        NbtWriter.WriteRoot(baseMs, baseRoot);
+        byte[] baseBytes = baseMs.ToArray();
+        // Strip trailing TAG_End from root compound so we can append a huge TAG_ByteArray
+        Assert.Equal((byte)NbtTagType.End, baseBytes[^1]);
+
+        const int bombBytes = 65 * 1024 * 1024;
+        using var compressed = new MemoryStream();
+        using (var gz = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            gz.Write(baseBytes, 0, baseBytes.Length - 1);
+            gz.WriteByte((byte)NbtTagType.ByteArray);
+            gz.WriteByte(0);
+            gz.WriteByte(4);
+            gz.Write("Bomb"u8);
+            Span<byte> lenBuf = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(lenBuf, bombBytes);
+            gz.Write(lenBuf);
+
+            byte[] zeros = new byte[65536];
+            int remaining = bombBytes;
+            while (remaining > 0)
+            {
+                int chunk = Math.Min(remaining, zeros.Length);
+                gz.Write(zeros, 0, chunk);
+                remaining -= chunk;
+            }
+            gz.WriteByte((byte)NbtTagType.End);
+        }
+
+        compressed.Position = 0;
+        var ex = Assert.Throws<WorldSaveException>(() => SpaceboxStructureBridge.Import(compressed));
+        Assert.IsType<InvalidDataException>(ex.InnerException);
+    }
+
     // =========================================================================
     // Helper Methods
     // =========================================================================

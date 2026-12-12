@@ -13,6 +13,9 @@ public static class NbtReader
     /// <summary>Maximum allowed nesting depth for compound and list tags.</summary>
     public const int MaxNestingDepth = 64;
 
+    /// <summary>Maximum allowed decompressed NBT stream or array payload size in bytes (64 MiB).</summary>
+    public const int MaxDecompressedBytes = 64 * 1024 * 1024;
+
     public static NbtCompound ReadRoot(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -26,8 +29,7 @@ public static class NbtReader
             // GZIP stream: reconstruct full stream with magic bytes
             var prepended = new PrefixStream([b0, b1], stream);
             using var gz = new GZipStream(prepended, CompressionMode.Decompress, leaveOpen: true);
-            using var ms = new MemoryStream();
-            gz.CopyTo(ms);
+            using var ms = DecompressBounded(gz, MaxDecompressedBytes);
             ms.Position = 0;
             return ReadRootUncompressed(ms);
         }
@@ -37,6 +39,25 @@ public static class NbtReader
             var prepended = new PrefixStream([b0, b1], stream);
             return ReadRootUncompressed(prepended);
         }
+    }
+
+    private static MemoryStream DecompressBounded(Stream source, int maxBytes)
+    {
+        var output = new MemoryStream();
+        byte[] buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                output.Dispose();
+                throw new InvalidDataException($"Decompressed NBT stream exceeds maximum allowed size ({maxBytes} bytes).");
+            }
+            output.Write(buffer, 0, read);
+        }
+        return output;
     }
 
     public static NbtCompound ReadRootUncompressed(Stream stream)
@@ -190,10 +211,33 @@ public static class NbtReader
         int length = ReadInt(stream);
         if (length < 0) throw new InvalidDataException($"Negative byte array length: {length}.");
         if (length == 0) return [];
+        if (length > MaxDecompressedBytes)
+            throw new InvalidDataException($"Byte array length {length} exceeds maximum allowed ({MaxDecompressedBytes}).");
 
-        byte[] bytes = new byte[length];
-        ReadExact(stream, bytes);
-        return bytes;
+        if (stream.CanSeek)
+        {
+            long remaining = stream.Length - stream.Position;
+            if (length > remaining)
+                throw new EndOfStreamException($"Unexpected end of NBT stream while reading {length} bytes.");
+            byte[] bytes = new byte[length];
+            ReadExact(stream, bytes);
+            return bytes;
+        }
+
+        // Non-seekable stream: read incrementally so a truncated stream cannot force a large upfront allocation.
+        int chunkSize = Math.Min(length, 65536);
+        using var ms = new MemoryStream(chunkSize);
+        byte[] chunk = new byte[chunkSize];
+        int left = length;
+        while (left > 0)
+        {
+            int read = stream.Read(chunk, 0, Math.Min(left, chunk.Length));
+            if (read == 0)
+                throw new EndOfStreamException($"Unexpected end of NBT stream while reading {length} bytes.");
+            ms.Write(chunk, 0, read);
+            left -= read;
+        }
+        return ms.ToArray();
     }
 
     private static int[] ReadIntArray(Stream stream)
@@ -201,15 +245,32 @@ public static class NbtReader
         int length = ReadInt(stream);
         if (length < 0) throw new InvalidDataException($"Negative int array length: {length}.");
         if (length == 0) return [];
+        long byteLength = (long)length * 4;
+        if (byteLength > MaxDecompressedBytes)
+            throw new InvalidDataException($"Int array length {length} exceeds maximum allowed ({MaxDecompressedBytes / 4}).");
 
-        var arr = new int[length];
         Span<byte> buf = stackalloc byte[4];
+        if (stream.CanSeek)
+        {
+            long remaining = stream.Length - stream.Position;
+            if (byteLength > remaining)
+                throw new EndOfStreamException($"Unexpected end of NBT stream while reading {byteLength} bytes.");
+            var arr = new int[length];
+            for (int i = 0; i < length; i++)
+            {
+                ReadExact(stream, buf);
+                arr[i] = BinaryPrimitives.ReadInt32BigEndian(buf);
+            }
+            return arr;
+        }
+
+        var list = new List<int>(Math.Min(length, 16384));
         for (int i = 0; i < length; i++)
         {
             ReadExact(stream, buf);
-            arr[i] = BinaryPrimitives.ReadInt32BigEndian(buf);
+            list.Add(BinaryPrimitives.ReadInt32BigEndian(buf));
         }
-        return arr;
+        return list.ToArray();
     }
 
     private static long[] ReadLongArray(Stream stream)
@@ -217,15 +278,32 @@ public static class NbtReader
         int length = ReadInt(stream);
         if (length < 0) throw new InvalidDataException($"Negative long array length: {length}.");
         if (length == 0) return [];
+        long byteLength = (long)length * 8;
+        if (byteLength > MaxDecompressedBytes)
+            throw new InvalidDataException($"Long array length {length} exceeds maximum allowed ({MaxDecompressedBytes / 8}).");
 
-        var arr = new long[length];
         Span<byte> buf = stackalloc byte[8];
+        if (stream.CanSeek)
+        {
+            long remaining = stream.Length - stream.Position;
+            if (byteLength > remaining)
+                throw new EndOfStreamException($"Unexpected end of NBT stream while reading {byteLength} bytes.");
+            var arr = new long[length];
+            for (int i = 0; i < length; i++)
+            {
+                ReadExact(stream, buf);
+                arr[i] = BinaryPrimitives.ReadInt64BigEndian(buf);
+            }
+            return arr;
+        }
+
+        var list = new List<long>(Math.Min(length, 8192));
         for (int i = 0; i < length; i++)
         {
             ReadExact(stream, buf);
-            arr[i] = BinaryPrimitives.ReadInt64BigEndian(buf);
+            list.Add(BinaryPrimitives.ReadInt64BigEndian(buf));
         }
-        return arr;
+        return list.ToArray();
     }
 
     /// <summary>
